@@ -1,1 +1,363 @@
+-- Made by Zee Works
+-- LocalScript: place it in StarterPlayer > StarterPlayerScripts
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local OPEN_KEY = Enum.KeyCode.Q -- key to open / close the menu
+
+local alive, rainbow = true, false
+local connections = {}
+local groups = {
+	Items = {folder = "ItemDrops", enabled = false, color = Color3.fromRGB(0, 255, 140), highlights = {}},
+	Mobs = {folder = "Mobs", enabled = false, color = Color3.fromRGB(255, 255, 255), highlights = {}},
+}
+
+local function connect(signal, fn)
+	local c = signal:Connect(fn)
+	table.insert(connections, c)
+	return c
+end
+
+-- ========== HIGHLIGHT ==========
+local function scan(group)
+	local folder = workspace:FindFirstChild(group.folder)
+	if not group.enabled or not folder then return end
+	for _, object in ipairs(folder:GetChildren()) do
+		local h = group.highlights[object]
+		if object:IsA("Model") and not (h and h.Parent == object) then
+			h = Instance.new("Highlight")
+			h.Name = "ItemHighlight"
+			h.FillColor = group.color
+			h.OutlineColor = group.color
+			h.Parent = object
+			group.highlights[object] = h
+		end
+	end
+end
+
+local function clear(group)
+	for _, h in pairs(group.highlights) do h:Destroy() end
+	table.clear(group.highlights)
+end
+
+-- ========== STOP THE OLD VERSION ==========
+for _, old in ipairs(playerGui:GetChildren()) do
+	if old.Name == "ItemHighlightGUI" then old:Destroy() end
+end
+for _, group in pairs(groups) do
+	local oldFolder = workspace:FindFirstChild(group.folder)
+	if oldFolder then
+		for _, d in ipairs(oldFolder:GetDescendants()) do
+			if d:IsA("Highlight") and d.Name == "ItemHighlight" then d:Destroy() end
+		end
+	end
+end
+
+-- ========== GUI ==========
+local gui = Instance.new("ScreenGui")
+gui.Name = "ItemHighlightGUI"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true -- can also sit in the top bar area
+gui.DisplayOrder = 2147483647 -- above all game GUIs
+gui.Parent = playerGui
+
+local function corner(obj, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r or 8)
+	c.Parent = obj
+end
+
+local function button(parent, text, size, pos, color)
+	local b = Instance.new("TextButton")
+	b.Size, b.Position = size, pos
+	b.BackgroundColor3 = color
+	b.Text = text
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 14
+	b.Parent = parent
+	corner(b)
+	return b
+end
+
+local frame = Instance.new("Frame")
+frame.AnchorPoint = Vector2.new(0.5, 0.5)
+frame.Position = UDim2.fromScale(0.5, 0.5)
+frame.Size = UDim2.fromOffset(0, 0)
+frame.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
+frame.ClipsDescendants = true
+frame.Active = true
+frame.Parent = gui
+corner(frame, 12)
+
+local stroke = Instance.new("UIStroke")
+stroke.Thickness = 2
+stroke.Parent = frame
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -80, 0, 36)
+title.Position = UDim2.fromOffset(12, 0)
+title.BackgroundTransparency = 1
+title.Text = "Highlight Menu"
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.TextColor3 = Color3.new(1, 1, 1)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 16
+title.Parent = frame
+
+local hideBtn = button(frame, "–", UDim2.fromOffset(28, 24), UDim2.new(1, -68, 0, 6), Color3.fromRGB(70, 70, 85))
+local closeBtn = button(frame, "X", UDim2.fromOffset(28, 24), UDim2.new(1, -36, 0, 6), Color3.fromRGB(200, 60, 60))
+local function label(text, size, pos)
+	local l = Instance.new("TextLabel")
+	l.Size, l.Position = size, pos
+	l.BackgroundTransparency = 1
+	l.Text = text
+	l.TextColor3 = Color3.fromRGB(190, 190, 205)
+	l.Font = Enum.Font.GothamBold
+	l.TextSize = 12
+	l.Parent = frame
+	return l
+end
+
+local RED, GREEN = Color3.fromRGB(200, 60, 60), Color3.fromRGB(50, 170, 90)
+local itemsBtn = button(frame, "Items: OFF", UDim2.new(1, -24, 0, 38), UDim2.fromOffset(12, 46), RED)
+local mobsBtn = button(frame, "Mobs: OFF", UDim2.new(1, -24, 0, 38), UDim2.fromOffset(12, 92), RED)
+
+label("HIGHLIGHT COLOR", UDim2.new(1, 0, 0, 18), UDim2.fromOffset(0, 138))
+
+local COLORS = {
+	Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 60, 60), Color3.fromRGB(0, 255, 140),
+	Color3.fromRGB(60, 140, 255), Color3.fromRGB(255, 220, 50), Color3.fromRGB(200, 80, 255),
+}
+
+local rainbowBtn
+
+local function colorRow(name, y)
+	label(name, UDim2.fromOffset(44, 24), UDim2.fromOffset(12, y))
+	for i, color in ipairs(COLORS) do
+		local swatch = button(frame, "", UDim2.fromOffset(24, 24), UDim2.fromOffset(56 + (i - 1) * 29, y), color)
+		connect(swatch.Activated, function()
+			rainbow = false
+			rainbowBtn.Text = "Rainbow: OFF"
+			groups[name].color = color
+		end)
+	end
+end
+
+colorRow("Items", 162)
+colorRow("Mobs", 192)
+rainbowBtn = button(frame, "Rainbow: OFF", UDim2.new(1, -24, 0, 34), UDim2.fromOffset(12, 228), Color3.fromRGB(90, 80, 200))
+-- ========== SPEED + STAMINA ==========
+local SPRINT_KEY = Enum.KeyCode.LeftShift
+local customSpeed -- nil = keep the game's speed
+local maxStamina, stamina = 100, 100
+local humanoid, baseSpeed, applied
+
+local function stepper(name, y, step, get, set)
+	local minus = button(frame, "-", UDim2.fromOffset(32, 28), UDim2.fromOffset(12, y), Color3.fromRGB(70, 70, 85))
+	local plus = button(frame, "+", UDim2.fromOffset(32, 28), UDim2.new(1, -44, 0, y), Color3.fromRGB(70, 70, 85))
+	label(name, UDim2.fromOffset(80, 28), UDim2.fromOffset(48, y))
+
+	local box = Instance.new("TextBox")
+	box.Size = UDim2.fromOffset(62, 28)
+	box.Position = UDim2.fromOffset(130, y)
+	box.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+	box.TextColor3 = Color3.new(1, 1, 1)
+	box.PlaceholderText = "default"
+	box.Font = Enum.Font.GothamBold
+	box.TextSize = 14
+	box.ClearTextOnFocus = false
+	box.Parent = frame
+	corner(box)
+
+	local function refresh()
+		box.Text = tostring(get() or "")
+	end
+	connect(minus.Activated, function() set((get() or baseSpeed or 16) - step) refresh() end)
+	connect(plus.Activated, function() set((get() or baseSpeed or 16) + step) refresh() end)
+	connect(box.FocusLost, function()
+		local value = tonumber((box.Text:gsub(",", ".")))
+		if value or box.Text == "" then set(value) end
+		refresh()
+	end)
+	refresh()
+end
+
+stepper("Speed", 270, 4,
+	function() return customSpeed end,
+	function(v) customSpeed = v and math.clamp(v, 0, 500) end
+)
+
+stepper("Stamina", 304, 25,
+	function() return maxStamina end,
+	function(v)
+		if not v then return end
+		maxStamina = math.clamp(v, 1, 10000)
+		stamina = maxStamina
+	end
+)
+
+local bar = label("", UDim2.new(1, -24, 0, 10), UDim2.fromOffset(12, 340))
+bar.BackgroundTransparency = 0
+bar.BackgroundColor3 = Color3.fromRGB(55, 55, 68)
+local fill = Instance.new("Frame")
+fill.Size = UDim2.fromScale(1, 1)
+fill.BackgroundColor3 = Color3.fromRGB(255, 200, 50)
+fill.BorderSizePixel = 0
+fill.Parent = bar
+
+connect(RunService.Heartbeat, function(dt)
+	local character = player.Character
+	local current = character and character:FindFirstChildOfClass("Humanoid")
+	if current ~= humanoid then
+		humanoid, applied, stamina = current, false, maxStamina
+		baseSpeed = current and current.WalkSpeed
+	end
+	if not humanoid then return end
+
+	local sprinting = stamina > 0 and humanoid.MoveDirection.Magnitude > 0
+		and UserInputService:IsKeyDown(SPRINT_KEY) and not UserInputService:GetFocusedTextBox()
+	stamina = math.clamp(stamina + (sprinting and -25 or 15) * dt, 0, maxStamina)
+	fill.Size = UDim2.fromScale(stamina / maxStamina, 1)
+
+	local target = customSpeed
+	if sprinting then target = (customSpeed or baseSpeed) * 1.5 end
+	if target then
+		humanoid.WalkSpeed, applied = target, true
+	elseif applied then
+		humanoid.WalkSpeed, applied = baseSpeed, false
+	end
+end)
+
+label("Made by Zee Works", UDim2.new(1, 0, 0, 18), UDim2.fromOffset(0, 358))
+
+local showBtn = button(gui, "Show [" .. OPEN_KEY.Name .. "]", UDim2.fromOffset(90, 34), UDim2.new(0, 12, 0.5, 0), Color3.fromRGB(90, 80, 200))
+showBtn.Visible = false
+
+-- ========== FREE MOUSE ==========
+-- a visible Modal button unlocks the mouse even in first person
+local modal = button(frame, "", UDim2.fromOffset(0, 0), UDim2.fromOffset(0, 0), Color3.new())
+modal.BackgroundTransparency = 1
+modal.Modal = true
+
+local mouseBind = "ItemHighlightMouse" .. tostring(os.clock())
+RunService:BindToRenderStep(mouseBind, Enum.RenderPriority.Last.Value, function()
+	if frame.Visible then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		UserInputService.MouseIconEnabled = true
+	end
+end)
+
+local function cleanup()
+	alive = false
+	if applied and humanoid then humanoid.WalkSpeed = baseSpeed end
+	RunService:UnbindFromRenderStep(mouseBind)
+	for _, group in pairs(groups) do clear(group) end
+	for _, c in ipairs(connections) do c:Disconnect() end
+end
+gui.Destroying:Connect(cleanup) -- runs when a new version removes it
+
+-- ========== ANIMATIONS ==========
+local OPEN_SIZE = UDim2.fromOffset(240, 382)
+
+local function tween(obj, props, time, style)
+	local t = TweenService:Create(obj, TweenInfo.new(time or 0.25, style or Enum.EasingStyle.Quad), props)
+	t:Play()
+	return t
+end
+
+local function setVisible(visible)
+	if visible then
+		showBtn.Visible = false
+		frame.Visible = true
+		tween(frame, {Size = OPEN_SIZE}, 0.35, Enum.EasingStyle.Back)
+	else
+		local t = tween(frame, {Size = UDim2.fromOffset(0, 0)})
+		t.Completed:Connect(function(state)
+			if state == Enum.PlaybackState.Completed then
+				frame.Visible = false
+				showBtn.Visible = true
+			end
+		end)
+	end
+end
+
+-- ========== BUTTONS ==========
+local function bindToggle(btn, name)
+	local group = groups[name]
+	connect(btn.Activated, function()
+		group.enabled = not group.enabled
+		btn.Text = name .. (group.enabled and ": ON" or ": OFF")
+		tween(btn, {BackgroundColor3 = group.enabled and GREEN or RED})
+		if group.enabled then scan(group) else clear(group) end
+	end)
+end
+
+bindToggle(itemsBtn, "Items")
+bindToggle(mobsBtn, "Mobs")
+
+connect(rainbowBtn.Activated, function()
+	rainbow = not rainbow
+	rainbowBtn.Text = "Rainbow: " .. (rainbow and "ON" or "OFF")
+end)
+
+connect(hideBtn.Activated, function() setVisible(false) end)
+connect(showBtn.Activated, function() setVisible(true) end)
+
+connect(closeBtn.Activated, function()
+	cleanup()
+	tween(frame, {Size = UDim2.fromOffset(0, 0)}).Completed:Wait()
+	gui:Destroy()
+end)
+
+-- Q = open / close
+connect(UserInputService.InputBegan, function(input, processed)
+	if not processed and input.KeyCode == OPEN_KEY then
+		setVisible(showBtn.Visible)
+	end
+end)
+
+-- ========== DRAG WINDOW ==========
+local dragging, dragStart, startPos
+connect(frame.InputBegan, function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging, dragStart, startPos = true, input.Position, frame.Position
+	end
+end)
+connect(UserInputService.InputChanged, function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local d = input.Position - dragStart
+		frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+	end
+end)
+connect(UserInputService.InputEnded, function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+	end
+end)
+
+-- ========== COLORS ==========
+connect(RunService.RenderStepped, function()
+	local rgb = Color3.fromHSV((os.clock() * 0.2) % 1, 0.8, 1)
+	stroke.Color = rgb
+	for _, group in pairs(groups) do
+		local color = rainbow and rgb or group.color
+		for _, h in pairs(group.highlights) do
+			h.FillColor = color
+			h.OutlineColor = color
+		end
+	end
+end)
+
+setVisible(true)
+
+-- ========== RESCAN (new items and mobs) ==========
+while alive do
+	for _, group in pairs(groups) do scan(group) end
+	task.wait(2)
+end
