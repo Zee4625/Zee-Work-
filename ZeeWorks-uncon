@@ -113,7 +113,7 @@ local allGames = {
     "1 vs all", "0.2 DOMAIN", "3008", "99 nights in the forest", "Aba", "Anime Final Quest", "Arise Crossover",
     "Attack on Titan", "Bee-BSS", "Blind shot", "Blox Fruits", "BlueLock Rivals",
     "Brainrot Zombie", "Build a Boat", "Deadly Delivery", "Death Rails",
-    "Demonfall", "Driving Empire", "Elemental Dungeons", "Evade", "Excuse me sir", "Fisch", "Fps-guns",
+    "Demonfall", "DESCENT", "Driving Empire", "Elemental Dungeons", "Evade", "Excuse me sir", "Fisch", "Fps-guns",
     "FNAF CO-OP", "FNAF Eternal", "Grow A Garden", "Hunty Zombies", "JJK",
     "Lost Front", "Lumber Tycoon 2", "Meme Sea", "MM2", "Op blade", "Pixel Blade", "Project Smash",
     "Protect House", "Rune Slayer", "Survive Draft", "Survival in bikini bottom", "Tha Bronx 3", "The Forge",
@@ -138,6 +138,7 @@ gamesTab:Dropdown("Select a Game (A-Z)", allGames, function(selected)
     elseif selected == "Deadly Delivery" then loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/DEADLYDEV222"))()
     elseif selected == "Death Rails" then loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/Death%20rails"))()
     elseif selected == "Demonfall" then loadstring(game:HttpGetAsync("https://api.junkie-development.de/api/v1/luascripts/public/58767ffc288c78fd334e474d1893d9807479fb2a8a4eb28156bf02c95e5b9aaf/download", true))()
+    elseif selected == "DESCENT" then loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Zee4625/Zee-Work-/refs/heads/main/Descent", true))()
     elseif selected == "Driving Empire" then loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/CARSSS", true))()
     elseif selected == "Elemental Dungeons" then loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/ElementalDunggg", true))()
     elseif selected == "Excuse me sir" then loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/ZEEHUB/refs/heads/main/Excuse%20me%20sir!"))()
@@ -177,7 +178,7 @@ track(gamesTabMobile, "Mobile")
 
 local mobileGamesList = {
     "1 VS All", "0.2 DOMAIN", "99 nights in the forest", "Anime Final Quest", "Attack on titan revolution", "Bee-BSS", "Blind shot", "Blox Fruits",
-    "Brainroot tower", "Build a boat", "Death rails", "Driving Empire",
+    "Brainroot tower", "Build a boat", "Death rails", "DESCENT", "Driving Empire",
     "Elemental dungeons",  "Excuse me sir", "Fisch", "Fps-guns", "FNAF CO-OP", "FNAF Eternal Nights", "Hunty Zombie", "Lumber Tycoon 2",
     "MM2", "Op blade", "PIXEL BLADE", "Project Smash", "Protect the house", "Survive on a draft", "Survival in bikini bottom", "Tha Bronx 3",
     "The Forge-BETA!", "The Lost Front", "Trident Survival", "TSB", "Uma Race",
@@ -196,6 +197,7 @@ gamesTabMobile:Dropdown("Select Mobile Game", mobileGamesList, function(selected
     elseif selected == "Brainroot tower" then loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/Brainroot%20tower"))()
     elseif selected == "Build a boat" then loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/BOATBUILD67"))()
     elseif selected == "Death rails" then loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/Death%20rails"))()
+    elseif selected == "DESCENT" then loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Zee4625/Zee-Work-/refs/heads/main/Descent", true))()
     elseif selected == "Driving Empire" then loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/CARSSS"))()
     elseif selected == "Excuse me sir" then loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/ZEEHUB/refs/heads/main/Excuse%20me%20sir!"))()
     elseif selected == "Elemental dungeons" then loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/ElementalDunggg"))()
