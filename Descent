@@ -103,7 +103,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 0, 36)
 title.Position = UDim2.fromOffset(12, 0)
 title.BackgroundTransparency = 1
-title.Text = "Highlight Menu"
+title.Text = "Zee Works"
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.TextColor3 = Color3.new(1, 1, 1)
 title.Font = Enum.Font.GothamBold
@@ -112,6 +112,41 @@ title.Parent = frame
 
 local hideBtn = button(frame, "–", UDim2.fromOffset(28, 24), UDim2.new(1, -68, 0, 6), Color3.fromRGB(70, 70, 85))
 local closeBtn = button(frame, "X", UDim2.fromOffset(28, 24), UDim2.new(1, -36, 0, 6), Color3.fromRGB(200, 60, 60))
+-- ========== STYLE: background, sidebar, pages ==========
+frame.BackgroundColor3 = Color3.fromRGB(16, 17, 28)
+
+local background = Instance.new("ImageLabel")
+background.Size = UDim2.fromScale(1, 1)
+background.BackgroundTransparency = 1
+background.ImageTransparency = 0.5
+background.ScaleType = Enum.ScaleType.Crop
+background.ZIndex = 0
+background.Parent = frame
+corner(background, 12)
+
+local pages, tabs = {}, {}
+local page
+
+local function showPage(name)
+	for n, p in pairs(pages) do
+		p.Visible = n == name
+		tabs[n].BackgroundTransparency = n == name and 0 or 0.7
+	end
+end
+
+for i, name in ipairs({"Visuals", "Player", "Style"}) do
+	local p = Instance.new("Frame")
+	p.Size = UDim2.fromOffset(240, 294)
+	p.Position = UDim2.fromOffset(110, 0)
+	p.BackgroundTransparency = 1
+	p.Parent = frame
+	pages[name] = p
+	tabs[name] = button(frame, name, UDim2.fromOffset(94, 32), UDim2.fromOffset(10, 46 + (i - 1) * 40), Color3.fromRGB(90, 80, 200))
+	connect(tabs[name].Activated, function() showPage(name) end)
+end
+showPage("Visuals")
+page = pages.Visuals
+
 local function label(text, size, pos)
 	local l = Instance.new("TextLabel")
 	l.Size, l.Position = size, pos
@@ -120,13 +155,13 @@ local function label(text, size, pos)
 	l.TextColor3 = Color3.fromRGB(190, 190, 205)
 	l.Font = Enum.Font.GothamBold
 	l.TextSize = 12
-	l.Parent = frame
+	l.Parent = page
 	return l
 end
 
 local RED, GREEN = Color3.fromRGB(200, 60, 60), Color3.fromRGB(50, 170, 90)
-local itemsBtn = button(frame, "Items: OFF", UDim2.new(1, -24, 0, 38), UDim2.fromOffset(12, 46), RED)
-local mobsBtn = button(frame, "Mobs: OFF", UDim2.new(1, -24, 0, 38), UDim2.fromOffset(12, 92), RED)
+local itemsBtn = button(page, "Items: OFF", UDim2.new(1, -24, 0, 38), UDim2.fromOffset(12, 46), RED)
+local mobsBtn = button(page, "Mobs: OFF", UDim2.new(1, -24, 0, 38), UDim2.fromOffset(12, 92), RED)
 
 label("HIGHLIGHT COLOR", UDim2.new(1, 0, 0, 18), UDim2.fromOffset(0, 138))
 
@@ -140,7 +175,7 @@ local rainbowBtn
 local function colorRow(name, y)
 	label(name, UDim2.fromOffset(44, 24), UDim2.fromOffset(12, y))
 	for i, color in ipairs(COLORS) do
-		local swatch = button(frame, "", UDim2.fromOffset(24, 24), UDim2.fromOffset(56 + (i - 1) * 29, y), color)
+		local swatch = button(page, "", UDim2.fromOffset(24, 24), UDim2.fromOffset(56 + (i - 1) * 29, y), color)
 		connect(swatch.Activated, function()
 			rainbow = false
 			rainbowBtn.Text = "Rainbow: OFF"
@@ -151,16 +186,17 @@ end
 
 colorRow("Items", 162)
 colorRow("Mobs", 192)
-rainbowBtn = button(frame, "Rainbow: OFF", UDim2.new(1, -24, 0, 34), UDim2.fromOffset(12, 228), Color3.fromRGB(90, 80, 200))
+rainbowBtn = button(page, "Rainbow: OFF", UDim2.new(1, -24, 0, 34), UDim2.fromOffset(12, 228), Color3.fromRGB(90, 80, 200))
 -- ========== SPEED + STAMINA ==========
+page = pages.Player
 local SPRINT_KEY = Enum.KeyCode.LeftShift
 local customSpeed -- nil = keep the game's speed
 local maxStamina, stamina = 100, 100
 local humanoid, baseSpeed, applied
 
 local function stepper(name, y, step, get, set)
-	local minus = button(frame, "-", UDim2.fromOffset(32, 28), UDim2.fromOffset(12, y), Color3.fromRGB(70, 70, 85))
-	local plus = button(frame, "+", UDim2.fromOffset(32, 28), UDim2.new(1, -44, 0, y), Color3.fromRGB(70, 70, 85))
+	local minus = button(page, "-", UDim2.fromOffset(32, 28), UDim2.fromOffset(12, y), Color3.fromRGB(70, 70, 85))
+	local plus = button(page, "+", UDim2.fromOffset(32, 28), UDim2.new(1, -44, 0, y), Color3.fromRGB(70, 70, 85))
 	label(name, UDim2.fromOffset(80, 28), UDim2.fromOffset(48, y))
 
 	local box = Instance.new("TextBox")
@@ -172,7 +208,7 @@ local function stepper(name, y, step, get, set)
 	box.Font = Enum.Font.GothamBold
 	box.TextSize = 14
 	box.ClearTextOnFocus = false
-	box.Parent = frame
+	box.Parent = page
 	corner(box)
 
 	local function refresh()
@@ -188,12 +224,12 @@ local function stepper(name, y, step, get, set)
 	refresh()
 end
 
-stepper("Speed", 270, 4,
+stepper("Speed", 50, 4,
 	function() return customSpeed end,
 	function(v) customSpeed = v and math.clamp(v, 0, 500) end
 )
 
-stepper("Stamina", 304, 25,
+stepper("Stamina", 86, 25,
 	function() return maxStamina end,
 	function(v)
 		if not v then return end
@@ -202,7 +238,7 @@ stepper("Stamina", 304, 25,
 	end
 )
 
-local bar = label("", UDim2.new(1, -24, 0, 10), UDim2.fromOffset(12, 340))
+local bar = label("", UDim2.new(1, -24, 0, 10), UDim2.fromOffset(12, 126))
 bar.BackgroundTransparency = 0
 bar.BackgroundColor3 = Color3.fromRGB(55, 55, 68)
 local fill = Instance.new("Frame")
@@ -234,7 +270,87 @@ connect(RunService.Heartbeat, function(dt)
 	end
 end)
 
-label("Made by Zee Works", UDim2.new(1, 0, 0, 18), UDim2.fromOffset(0, 358))
+-- ========== DEATH ALERTS ==========
+local alerts = true
+
+local toasts = Instance.new("Frame")
+toasts.AnchorPoint = Vector2.new(1, 1)
+toasts.Position = UDim2.new(1, -16, 1, -16)
+toasts.Size = UDim2.fromOffset(260, 300)
+toasts.BackgroundTransparency = 1
+toasts.Parent = gui
+local list = Instance.new("UIListLayout")
+list.VerticalAlignment = Enum.VerticalAlignment.Bottom
+list.SortOrder = Enum.SortOrder.LayoutOrder
+list.Padding = UDim.new(0, 8)
+list.Parent = toasts
+
+local count = 0
+local function notify(message)
+	count += 1
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.new(1, 0, 0, 48)
+	t.LayoutOrder = count
+	t.BackgroundColor3 = Color3.fromRGB(24, 25, 40)
+	t.TextColor3 = Color3.new(1, 1, 1)
+	t.Font = Enum.Font.GothamBold
+	t.TextSize = 13
+	t.TextWrapped = true
+	t.Text = message
+	t.Parent = toasts
+	corner(t, 10)
+	local edge = Instance.new("UIStroke")
+	edge.Color = Color3.fromRGB(80, 220, 140)
+	edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	edge.Parent = t
+	task.delay(4, function() t:Destroy() end)
+end
+
+local function watchCharacter(who, character)
+	local hum = character:WaitForChild("Humanoid", 10)
+	if hum and alive then
+		connect(hum.Died, function()
+			if alerts then notify("💀 " .. who.DisplayName .. " died") end
+		end)
+	end
+end
+
+local function watchPlayer(who)
+	connect(who.CharacterAdded, function(c) watchCharacter(who, c) end)
+	if who.Character then task.spawn(watchCharacter, who, who.Character) end
+end
+
+for _, who in ipairs(Players:GetPlayers()) do watchPlayer(who) end
+connect(Players.PlayerAdded, watchPlayer)
+
+page = pages.Style
+local alertBtn = button(page, "Death alerts: ON", UDim2.new(1, -24, 0, 38), UDim2.fromOffset(12, 46), GREEN)
+connect(alertBtn.Activated, function()
+	alerts = not alerts
+	alertBtn.Text = "Death alerts: " .. (alerts and "ON" or "OFF")
+	alertBtn.BackgroundColor3 = alerts and GREEN or RED
+end)
+
+label("BACKGROUND (image ID)", UDim2.new(1, 0, 0, 18), UDim2.fromOffset(0, 96))
+local idBox = Instance.new("TextBox")
+idBox.Size = UDim2.new(1, -24, 0, 34)
+idBox.Position = UDim2.fromOffset(12, 118)
+idBox.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+idBox.TextColor3 = Color3.new(1, 1, 1)
+idBox.PlaceholderText = "Enter ID, empty = none"
+idBox.Text = ""
+idBox.Font = Enum.Font.GothamBold
+idBox.TextSize = 13
+idBox.ClearTextOnFocus = false
+idBox.Parent = page
+corner(idBox)
+connect(idBox.FocusLost, function()
+	local id = idBox.Text:match("%d+")
+	background.Image = id and ("rbxthumb://type=Asset&id=" .. id .. "&w=420&h=420") or ""
+end)
+
+page = frame
+label("Made by Zee Works", UDim2.fromOffset(110, 18), UDim2.fromOffset(2, 270))
 
 local showBtn = button(gui, "Show [" .. OPEN_KEY.Name .. "]", UDim2.fromOffset(90, 34), UDim2.new(0, 12, 0.5, 0), Color3.fromRGB(90, 80, 200))
 showBtn.Visible = false
@@ -263,7 +379,7 @@ end
 gui.Destroying:Connect(cleanup) -- runs when a new version removes it
 
 -- ========== ANIMATIONS ==========
-local OPEN_SIZE = UDim2.fromOffset(240, 382)
+local OPEN_SIZE = UDim2.fromOffset(350, 294)
 
 local function tween(obj, props, time, style)
 	local t = TweenService:Create(obj, TweenInfo.new(time or 0.25, style or Enum.EasingStyle.Quad), props)
