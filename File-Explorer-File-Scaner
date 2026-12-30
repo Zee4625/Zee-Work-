@@ -1,0 +1,361 @@
+
+-- FULL ROBLOX EXPLORER
+-- SINGLE SCRIPT - ROBLOX STUDIO COMMAND BAR
+
+local CoreGui = game:GetService("CoreGui")
+local Selection = game:GetService("Selection")
+local ChangeHistoryService = game:GetService("ChangeHistoryService")
+
+-- CLEAN OLD GUI
+pcall(function()
+    CoreGui:FindFirstChild("FULL_EXPLORER"):Destroy()
+end)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "FULL_EXPLORER"
+gui.ResetOnSpawn = false
+gui.Parent = CoreGui
+
+local main = Instance.new("Frame")
+main.Size = UDim2.fromOffset(850,560)
+main.Position = UDim2.new(.5,-425,.5,-280)
+main.BackgroundColor3 = Color3.fromRGB(23,25,32)
+main.BorderSizePixel = 0
+main.Parent = gui
+
+local function create(class,parent,props)
+    local obj = Instance.new(class)
+    for k,v in pairs(props or {}) do
+        obj[k] = v
+    end
+    obj.Parent = parent
+    return obj
+end
+
+create("UICorner",main,{
+    CornerRadius = UDim.new(0,8)
+})
+
+local header = create("TextLabel",main,{
+    Size = UDim2.new(1,0,0,42),
+    BackgroundColor3 = Color3.fromRGB(38,41,52),
+    Text = "  FULL ROBLOX EXPLORER & BACKUP",
+    TextColor3 = Color3.new(1,1,1),
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Font = Enum.Font.GothamBold,
+    TextSize = 16
+})
+
+local search = create("TextBox",main,{
+    Position = UDim2.fromOffset(10,52),
+    Size = UDim2.fromOffset(260,34),
+    BackgroundColor3 = Color3.fromRGB(43,46,57),
+    TextColor3 = Color3.new(1,1,1),
+    PlaceholderText = "Search objects...",
+    Text = "",
+    ClearTextOnFocus = false
+})
+
+local function btn(text,x,w)
+    return create("TextButton",main,{
+        Position = UDim2.fromOffset(x,52),
+        Size = UDim2.fromOffset(w,34),
+        BackgroundColor3 = Color3.fromRGB(55,61,78),
+        Text = text,
+        TextColor3 = Color3.new(1,1,1),
+        Font = Enum.Font.GothamBold,
+        TextSize = 11
+    })
+end
+
+local scanButton = btn("SCAN",280,65)
+local expandButton = btn("EXPAND ALL",350,90)
+local collapseButton = btn("COLLAPSE",445,85)
+local copyButton = btn("COPY REPORT",535,95)
+local sourceButton = btn("VIEW SOURCE",635,105)
+local closeButton = btn("CLOSE",745,85)
+
+local status = create("TextLabel",main,{
+    Position = UDim2.fromOffset(10,94),
+    Size = UDim2.new(1,-20,0,22),
+    BackgroundTransparency = 1,
+    Text = "Ready",
+    TextColor3 = Color3.fromRGB(170,180,200),
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Font = Enum.Font.Gotham,
+    TextSize = 12
+})
+
+local explorer = create("ScrollingFrame",main,{
+    Position = UDim2.fromOffset(10,120),
+    Size = UDim2.new(.48,-15,1,-130),
+    BackgroundColor3 = Color3.fromRGB(17,19,25),
+    BorderSizePixel = 0,
+    ScrollBarThickness = 6,
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    CanvasSize = UDim2.new()
+})
+
+local explorerLayout = create("UIListLayout",explorer,{
+    Padding = UDim.new(0,1)
+})
+
+local viewer = create("Frame",main,{
+    Position = UDim2.new(.48,5,0,120),
+    Size = UDim2.new(.52,-15,1,-130),
+    BackgroundColor3 = Color3.fromRGB(17,19,25)
+})
+
+create("TextLabel",viewer,{
+    Size = UDim2.new(1,0,0,30),
+    BackgroundColor3 = Color3.fromRGB(37,40,50),
+    Text = " SCRIPT SOURCE VIEWER",
+    TextColor3 = Color3.new(1,1,1),
+    Font = Enum.Font.GothamBold,
+    TextSize = 12
+})
+
+local sourceBox = create("TextBox",viewer,{
+    Position = UDim2.fromOffset(5,35),
+    Size = UDim2.new(1,-10,1,-40),
+    BackgroundColor3 = Color3.fromRGB(22,24,30),
+    TextColor3 = Color3.fromRGB(215,220,230),
+    Text = "-- Select a script and press VIEW SOURCE",
+    Font = Enum.Font.Code,
+    TextSize = 12,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    MultiLine = true,
+    ClearTextOnFocus = false,
+    TextEditable = true
+})
+
+local objects = {}
+local expanded = {}
+local selected = nil
+
+local function children(obj)
+    local ok,result = pcall(function()
+        return obj:GetChildren()
+    end)
+    return ok and result or {}
+end
+
+local function scan()
+    objects = {}
+    expanded = {[game] = true}
+
+    local ok,result = pcall(function()
+        return game:GetDescendants()
+    end)
+
+    if not ok then
+        status.Text = "Scan error"
+        return
+    end
+
+    for _,obj in ipairs(result) do
+        table.insert(objects,obj)
+        expanded[obj] = true
+    end
+
+    status.Text = "Found "..#objects.." objects"
+end
+
+local function clear()
+    for _,v in ipairs(explorer:GetChildren()) do
+        if v:IsA("TextButton") then
+            v:Destroy()
+        end
+    end
+end
+
+local function matches(obj,q)
+    if q == "" then return true end
+
+    return obj.Name:lower():find(q,1,true)
+        or obj.ClassName:lower():find(q,1,true)
+        or obj:GetFullName():lower():find(q,1,true)
+end
+
+local function render()
+    clear()
+
+    local query = search.Text:lower()
+
+    local function branch(obj)
+        if matches(obj,query) then return true end
+        for _,child in ipairs(children(obj)) do
+            if branch(child) then return true end
+        end
+        return false
+    end
+
+    local function add(obj,depth)
+        if query ~= "" and not branch(obj) then return end
+
+        local kids = children(obj)
+        local hasKids = #kids > 0
+        local prefix = hasKids and
+            (expanded[obj] and "▼ " or "▶ ") or "   "
+
+        local item = create("TextButton",explorer,{
+            Size = UDim2.new(1,-5,0,23),
+            BackgroundColor3 = selected == obj
+                and Color3.fromRGB(55,75,105)
+                or Color3.fromRGB(27,29,37),
+            TextColor3 = Color3.fromRGB(220,225,235),
+            Text = string.rep("  ",depth)..prefix..
+                obj.Name.." ["..obj.ClassName.."]",
+            Font = Enum.Font.Code,
+            TextSize = 11,
+            TextXAlignment = Enum.TextXAlignment.Left
+        })
+
+        item.MouseButton1Click:Connect(function()
+            selected = obj
+
+            if hasKids then
+                expanded[obj] = not expanded[obj]
+            end
+
+            pcall(function()
+                Selection:Set({obj})
+            end)
+
+            status.Text = obj:GetFullName()
+            render()
+        end)
+
+        if expanded[obj] or query ~= "" then
+            table.sort(kids,function(a,b)
+                local ac = #children(a)>0
+                local bc = #children(b)>0
+                if ac ~= bc then return ac end
+                return a.Name:lower()<b.Name:lower()
+            end)
+
+            for _,child in ipairs(kids) do
+                add(child,depth+1)
+            end
+        end
+    end
+
+    add(game,0)
+end
+
+scan()
+render()
+
+scanButton.MouseButton1Click:Connect(function()
+    scan()
+    render()
+end)
+
+expandButton.MouseButton1Click:Connect(function()
+    expanded[game] = true
+    for _,obj in ipairs(objects) do
+        expanded[obj] = true
+    end
+    render()
+end)
+
+collapseButton.MouseButton1Click:Connect(function()
+    expanded = {[game] = true}
+    render()
+end)
+
+search:GetPropertyChangedSignal("Text"):Connect(render)
+
+sourceButton.MouseButton1Click:Connect(function()
+    if not selected then
+        status.Text = "Select a script first"
+        return
+    end
+
+    if not (
+        selected:IsA("Script")
+        or selected:IsA("LocalScript")
+        or selected:IsA("ModuleScript")
+    ) then
+        status.Text = "Not a script"
+        return
+    end
+
+    local ok,result = pcall(function()
+        return selected.Source
+    end)
+
+    if ok then
+        sourceBox.Text = result
+        status.Text = "Source loaded: "..selected.Name
+    else
+        sourceBox.Text = "-- Source unavailable in this context"
+        status.Text = "Cannot access source"
+    end
+end)
+
+copyButton.MouseButton1Click:Connect(function()
+    local lines = {"ROBLOX FULL EXPLORER REPORT"}
+
+    for _,obj in ipairs(objects) do
+        table.insert(lines,
+            "["..obj.ClassName.."] "..obj:GetFullName())
+    end
+
+    local report = table.concat(lines,"\n")
+
+    -- Command Bar / Studio clipboard availability varies.
+    local ok = pcall(function()
+        if setclipboard then
+            setclipboard(report)
+        else
+            error("Clipboard API unavailable")
+        end
+    end)
+
+    status.Text = ok and "Report copied" or
+        "Clipboard unavailable in Studio"
+    
+    if not ok then
+        print(report)
+    end
+end)
+
+closeButton.MouseButton1Click:Connect(function()
+    gui:Destroy()
+end)
+
+-- DRAG WINDOW
+local UIS = game:GetService("UserInputService")
+local dragging = false
+local dragStart
+local startPosition
+
+header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPosition = main.Position
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local delta = input.Position-dragStart
+        main.Position = UDim2.new(
+            startPosition.X.Scale,
+            startPosition.X.Offset+delta.X,
+            startPosition.Y.Scale,
+            startPosition.Y.Offset+delta.Y
+        )
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = false
+    end
+end)
+
+print("FULL EXPLORER LOADED")
