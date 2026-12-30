@@ -268,11 +268,15 @@ end)
 ---------------------------------------------------------
 -- TAB 6: EXECUTOR
 ---------------------------------------------------------
-local exeTab = window:Tab({"Executor", "rbxassetid://115550808131051"})
+local exeTab = window:Tab({"Miscs", "rbxassetid://115550808131051"})
 track(exeTab, "Exec")
 
 exeTab:Button("ZeeZeron Executor", function()
     loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/ZEEHUB/refs/heads/main/EXE"))()
+end)
+
+exeTab:Button("Game-File-Inspect", function()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/Zee-Work-/refs/heads/main/File-Explorer-File-Scaner"))()
 end)
 
 ---------------------------------------------------------
