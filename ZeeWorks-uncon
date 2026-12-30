@@ -114,7 +114,7 @@ local allGames = {
     "Attack on Titan", "Bee-BSS", "Blind shot", "Blox Fruits", "BlueLock Rivals",
     "Brainrot Zombie", "Build a Boat", "Deadly Delivery", "Death Rails",
     "Demonfall", "DESCENT", "Driving Empire", "Elemental Dungeons", "Evade", "Excuse me sir", "Fisch", "Fps-guns",
-    "FNAF CO-OP", "FNAF Eternal", "Grow A Garden", "Hunty Zombies", "JJK",
+    "FNAF CO-OP", "FNAF Eternal", "Grow A Garden", "HELIOS", "Hunty Zombies", "JJK",
     "Lost Front", "Lumber Tycoon 2", "Meme Sea", "MM2", "Op blade", "Pixel Blade", "Project Smash",
     "Protect House", "Rune Slayer", "Survive Draft", "Survival in bikini bottom", "Tha Bronx 3", "The Forge",
     "Trident Survival", "TSB", "Weak Legacy 2", "Wierd Gun Game"
@@ -148,6 +148,7 @@ gamesTab:Dropdown("Select a Game (A-Z)", allGames, function(selected)
     elseif selected == "FNAF Eternal" then loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/FNAF-2"))()
     elseif selected == "FNAF CO-OP" then loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/CO-OP-MAX"))()
     elseif selected == "Grow A Garden" then loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/GRO", true))()
+    elseif selected == "HELIOS" then loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Zee4625/Zee-Work-/refs/heads/main/Helios", true))()
     elseif selected == "Hunty Zombies" then loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/ZMBO"))()
     elseif selected == "JJK" then loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/JJK-X", true))()
     elseif selected == "Lost Front" then loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/FORNT%20AA", true))()
@@ -179,7 +180,7 @@ track(gamesTabMobile, "Mobile")
 local mobileGamesList = {
     "1 VS All", "0.2 DOMAIN", "99 nights in the forest", "Anime Final Quest", "Attack on titan revolution", "Bee-BSS", "Blind shot", "Blox Fruits",
     "Brainroot tower", "Build a boat", "Death rails", "DESCENT", "Driving Empire",
-    "Elemental dungeons",  "Excuse me sir", "Fisch", "Fps-guns", "FNAF CO-OP", "FNAF Eternal Nights", "Hunty Zombie", "Lumber Tycoon 2",
+    "Elemental dungeons",  "Excuse me sir", "Fisch", "Fps-guns", "FNAF CO-OP", "HELIOS", "FNAF Eternal Nights", "Hunty Zombie", "Lumber Tycoon 2",
     "MM2", "Op blade", "PIXEL BLADE", "Project Smash", "Protect the house", "Survive on a draft", "Survival in bikini bottom", "Tha Bronx 3",
     "The Forge-BETA!", "The Lost Front", "Trident Survival", "TSB", "Uma Race",
     "Weak Legacy 2", "Wierd Gun Game"
@@ -205,6 +206,7 @@ gamesTabMobile:Dropdown("Select Mobile Game", mobileGamesList, function(selected
     elseif selected == "Fps-guns" then loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/FPS-GUNS"))()
     elseif selected == "FNAF CO-OP" then loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/CO-OP-MAX"))()
     elseif selected == "FNAF Eternal Nights" then loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/FNAF-2"))()
+    elseif selected == "HELIOS" then loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Zee4625/Zee-Work-/refs/heads/main/Helios", true))()
     elseif selected == "Hunty Zombie" then loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/TORAISNOTME"))()
     elseif selected == "MM2" then loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/M2FS", true))()
     elseif selected == "Op blade" then loadstring(game:HttpGetAsync("https://raw.githubusercontent.com/Zee4625/Blox-Fruits/refs/heads/main/op%20sword", true))()
