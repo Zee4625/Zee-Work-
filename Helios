@@ -1,0 +1,526 @@
+-- Made by Zee Works
+-- LocalScript: place it in StarterPlayer > StarterPlayerScripts
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local OPEN_KEY = Enum.KeyCode.Q
+local FLY_SPEED = 215 -- studs per second, used by "Go"
+local RED, GREEN = Color3.fromRGB(200, 60, 60), Color3.fromRGB(50, 170, 90)
+local PURPLE, GRAY = Color3.fromRGB(90, 80, 200), Color3.fromRGB(55, 55, 68)
+local GLOW = Color3.new(1, 1, 1) -- name and highlight color
+
+local old = playerGui:FindFirstChild("ItemHighlightGUI")
+if old then old:Destroy() end
+
+local connections = {}
+local function connect(signal, fn)
+	table.insert(connections, signal:Connect(fn))
+end
+
+local function make(class, parent, props)
+	local obj = Instance.new(class)
+	for k, v in pairs(props) do obj[k] = v end
+	obj.Parent = parent
+	return obj
+end
+
+local function text(class, parent, str, size, pos, color)
+	local obj = make(class, parent, {
+		Text = str, Size = size, Position = pos, TextSize = 14,
+		Font = Enum.Font.GothamBold, TextColor3 = Color3.new(1, 1, 1),
+		BackgroundColor3 = color or Color3.new(), BackgroundTransparency = color and 0 or 1,
+	})
+	make("UICorner", obj, {CornerRadius = UDim.new(0, 8)})
+	return obj
+end
+
+-- ========== GUI ==========
+local gui = make("ScreenGui", playerGui, {
+	Name = "ItemHighlightGUI", ResetOnSpawn = false, DisplayOrder = 2147483647,
+})
+local frame = make("Frame", gui, {
+	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(320, 334), BackgroundColor3 = Color3.fromRGB(16, 17, 28), Active = true,
+})
+make("UICorner", frame, {CornerRadius = UDim.new(0, 12)})
+local stroke = make("UIStroke", frame, {Thickness = 2})
+
+text("TextLabel", frame, "Zee Works", UDim2.fromOffset(120, 36), UDim2.fromOffset(12, 0))
+local hideBtn = text("TextButton", frame, "–", UDim2.fromOffset(28, 24), UDim2.new(1, -68, 0, 6), GRAY)
+local closeBtn = text("TextButton", frame, "X", UDim2.fromOffset(28, 24), UDim2.new(1, -36, 0, 6), RED)
+local showBtn = text("TextButton", gui, "Show [Q]", UDim2.fromOffset(90, 34), UDim2.new(0, 12, 0.5, 0), PURPLE)
+showBtn.Visible = false
+hideBtn.Modal = true -- releases the mouse while the menu is visible
+
+local nightBtn = text("TextButton", frame, "Night Vision: OFF", UDim2.new(1, -20, 0, 30), UDim2.fromOffset(10, 42), RED)
+local glowBtn = text("TextButton", frame, "Player Highlight: OFF", UDim2.new(1, -20, 0, 30), UDim2.fromOffset(10, 76), RED)
+local allBtn = text("TextButton", frame, "All Names: OFF", UDim2.new(1, -20, 0, 30), UDim2.fromOffset(10, 110), RED)
+local list = make("ScrollingFrame", frame, {
+	Size = UDim2.new(1, -20, 1, -208), Position = UDim2.fromOffset(10, 180),
+	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4,
+	CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+})
+make("UIListLayout", list, {Padding = UDim.new(0, 4)})
+local status = text("TextLabel", frame, "", UDim2.new(1, -20, 0, 24), UDim2.new(0, 10, 1, -26))
+
+local function setButton(button, name, on)
+	button.Text = name .. ": " .. (on and "ON" or "OFF")
+	button.BackgroundColor3 = on and GREEN or RED
+end
+
+-- ========== PLAYERS ==========
+local rows, shown, tags, highlights = {}, {}, {}, {}
+local showAll, highlightOn = false, false
+local spectating, follow
+local velocity
+local changed = {}
+
+local function getChar(p)
+	local folder = workspace:FindFirstChild("Characters")
+	return folder and folder:FindFirstChild(p.Name) or p.Character
+end
+
+local function removeFrom(store, who)
+	if store[who] then store[who]:Destroy() store[who] = nil end
+end
+
+local function stopFollow()
+	follow = nil
+	if velocity then velocity:Destroy() velocity = nil end
+	for part in pairs(changed) do part.CanCollide = true end
+	table.clear(changed)
+	for _, row in pairs(rows) do row.go.Text = "Go" end
+	status.Text = ""
+end
+
+local function setSpectate(who)
+	spectating = who
+	for p, row in pairs(rows) do row.view.Text = p == who and "Stop" or "View" end
+	if not who then
+		local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if hum then workspace.CurrentCamera.CameraSubject = hum end
+	end
+end
+
+local function refreshNames()
+	setButton(allBtn, "All Names", showAll)
+	for p, row in pairs(rows) do
+		row.tag.BackgroundColor3 = (showAll or shown[p]) and GREEN or GRAY
+	end
+end
+
+local function addRow(who)
+	if who == player or rows[who] then return end
+	local row = make("Frame", list, {Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = Color3.fromRGB(35, 36, 54)})
+	local name = text("TextLabel", row, who.DisplayName, UDim2.new(1, -160, 1, 0), UDim2.fromOffset(6, 0))
+	name.TextXAlignment = Enum.TextXAlignment.Left
+	name.TextTruncate = Enum.TextTruncate.AtEnd
+	local tagBtn = text("TextButton", row, "Name", UDim2.fromOffset(50, 24), UDim2.new(1, -152, 0, 3), GRAY)
+	local view = text("TextButton", row, "View", UDim2.fromOffset(46, 24), UDim2.new(1, -98, 0, 3), PURPLE)
+	local go = text("TextButton", row, "Go", UDim2.fromOffset(44, 24), UDim2.new(1, -48, 0, 3), GREEN)
+	rows[who] = {frame = row, view = view, go = go, tag = tagBtn}
+	refreshNames()
+	tagBtn.Activated:Connect(function()
+		if showAll then
+			showAll = false
+			for p in pairs(rows) do shown[p] = true end
+		end
+		shown[who] = not shown[who] or nil
+		refreshNames()
+	end)
+	view.Activated:Connect(function()
+		setSpectate(spectating ~= who and who or nil)
+	end)
+	go.Activated:Connect(function()
+		local stopping = follow == who
+		setSpectate(nil)
+		stopFollow()
+		if not stopping then
+			follow = who
+			go.Text = "Stop"
+		end
+	end)
+end
+
+for _, who in ipairs(Players:GetPlayers()) do addRow(who) end
+connect(Players.PlayerAdded, addRow)
+connect(Players.PlayerRemoving, function(who)
+	if spectating == who then setSpectate(nil) end
+	if follow == who then stopFollow() end
+	removeFrom(tags, who)
+	removeFrom(highlights, who)
+	shown[who] = nil
+	if rows[who] then rows[who].frame:Destroy() rows[who] = nil end
+end)
+
+connect(allBtn.Activated, function()
+	showAll = not showAll
+	if not showAll then table.clear(shown) end
+	refreshNames()
+end)
+connect(glowBtn.Activated, function()
+	highlightOn = not highlightOn
+	setButton(glowBtn, "Player Highlight", highlightOn)
+end)
+
+local function updateTag(p, head)
+	local tag = tags[p]
+	if not tag or not tag.Parent then
+		tag = make("BillboardGui", playerGui, {
+			AlwaysOnTop = true, MaxDistance = math.huge, ResetOnSpawn = false,
+			Size = UDim2.fromOffset(300, 50), StudsOffsetWorldSpace = Vector3.new(0, 2.5, 0),
+		})
+		make("TextLabel", tag, {
+			Name = "Label", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+			Font = Enum.Font.GothamBold, TextStrokeTransparency = 0, TextColor3 = GLOW,
+		})
+		tags[p] = tag
+	end
+	local dist = (head.Position - workspace.CurrentCamera.CFrame.Position).Magnitude
+	tag.Adornee = head
+	tag.Label.TextSize = math.floor(math.clamp(12 + dist / 25, 12, 34))
+	tag.Label.Text = p.DisplayName .. " [" .. math.floor(dist) .. "]"
+end
+
+-- ========== NIGHT VISION ==========
+local NIGHT = {
+	Ambient = Color3.fromRGB(180, 180, 180),
+	OutdoorAmbient = Color3.fromRGB(180, 180, 180),
+	Brightness = 2,
+	FogEnd = 1e6,
+	GlobalShadows = false,
+}
+local nightOn = false
+local savedLight, savedDensity = {}, {}
+
+local function setNight(on)
+	if on == nightOn then return end
+	nightOn = on
+	setButton(nightBtn, "Night Vision", on)
+	if on then
+		for prop in pairs(NIGHT) do savedLight[prop] = Lighting[prop] end
+	else
+		for prop, value in pairs(savedLight) do Lighting[prop] = value end
+		for atmosphere, density in pairs(savedDensity) do atmosphere.Density = density end
+		table.clear(savedDensity)
+	end
+end
+connect(nightBtn.Activated, function() setNight(not nightOn) end)
+
+-- ========== LOOPS ==========
+connect(RunService.RenderStepped, function()
+	stroke.Color = Color3.fromHSV((os.clock() * 0.2) % 1, 0.8, 1)
+
+	if nightOn then
+		for prop, value in pairs(NIGHT) do Lighting[prop] = value end
+		local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+		if atmosphere then
+			savedDensity[atmosphere] = savedDensity[atmosphere] or atmosphere.Density
+			atmosphere.Density = 0
+		end
+	end
+
+	for p in pairs(rows) do
+		local char = getChar(p)
+		local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
+
+		if head and (showAll or shown[p]) then
+			updateTag(p, head)
+		else
+			removeFrom(tags, p)
+		end
+
+		if char and highlightOn then
+			if not highlights[p] or highlights[p].Parent ~= char then
+				removeFrom(highlights, p)
+				highlights[p] = make("Highlight", char, {
+					Adornee = char, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+					FillColor = GLOW, OutlineColor = GLOW, FillTransparency = 0.5,
+				})
+			end
+		else
+			removeFrom(highlights, p)
+		end
+	end
+
+	local char = spectating and getChar(spectating)
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then workspace.CurrentCamera.CameraSubject = hum end
+end)
+
+-- fly to a player ("Go")
+connect(RunService.Stepped, function()
+	if not follow or not player.Character then return end
+	for _, part in ipairs(player.Character:GetDescendants()) do
+		if part:IsA("BasePart") and part.CanCollide then
+			changed[part] = true
+			part.CanCollide = false
+		end
+	end
+end)
+
+connect(RunService.Heartbeat, function()
+	if not follow then return end
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	local char = getChar(follow)
+	local goal = char and char:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+	if not velocity or velocity.Parent ~= root then
+		if velocity then velocity:Destroy() end
+		velocity = make("BodyVelocity", root, {MaxForce = Vector3.new(1e6, 1e6, 1e6), Velocity = Vector3.zero})
+	end
+	if not goal then
+		velocity.Velocity = Vector3.zero
+		status.Text = "Player not loaded"
+		return
+	end
+	local offset = goal.Position - root.Position
+	if offset.Magnitude < 5 then
+		stopFollow()
+		status.Text = "Arrived"
+		return
+	end
+	velocity.Velocity = offset.Unit * math.min(FLY_SPEED, offset.Magnitude * 8)
+	status.Text = follow.DisplayName .. " | " .. math.floor(offset.Magnitude) .. " studs"
+end)
+
+-- ========== FREE MOUSE ==========
+-- while the menu is open: leave first person and unlock the cursor after everything else
+local savedCamera -- camera settings from before the menu was opened
+
+local function freeMouse()
+	if not frame.Visible then
+		if savedCamera then
+			player.CameraMinZoomDistance = savedCamera.min
+			player.CameraMode = savedCamera.mode
+			savedCamera = nil
+		end
+		return
+	end
+	if not savedCamera then
+		savedCamera = {mode = player.CameraMode, min = player.CameraMinZoomDistance}
+	end
+	player.CameraMode = Enum.CameraMode.Classic
+	player.CameraMinZoomDistance = math.min(8, player.CameraMaxZoomDistance)
+	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	UserInputService.MouseIconEnabled = true
+end
+
+RunService:BindToRenderStep("ZeeFreeMouse", Enum.RenderPriority.Last.Value + 100, freeMouse)
+connect(RunService.RenderStepped, freeMouse)
+connect(RunService.Heartbeat, freeMouse)
+
+-- ========== FIND HELIOS ==========
+-- only the entity that has HeliosModelVisual with a "Sun Body"
+local heliosOn, nextScan = false, 0
+local found = {} -- [Sun Body] = {box = BoxHandleAdornment, label = BillboardGui}
+local heliosBtn = text("TextButton", frame, "Find Helios: OFF", UDim2.new(1, -106, 0, 30), UDim2.fromOffset(10, 144), RED)
+
+-- ignores capital letters, spaces and underscores
+local function clean(name)
+	return (name:lower():gsub("[%s_]", ""))
+end
+
+local function findNamed(root, wanted)
+	if clean(root.Name) == wanted then return root end
+	for _, obj in ipairs(root:GetDescendants()) do
+		if clean(obj.Name) == wanted then return obj end
+	end
+	return nil
+end
+
+-- "Sun Body" can be a part or a model, inside the visual or next to it
+local function getSunBody(visual)
+	local sun = findNamed(visual, "sunbody")
+	if not sun and visual.Parent ~= workspace then sun = findNamed(visual.Parent, "sunbody") end
+	if sun and not sun:IsA("BasePart") then sun = sun:FindFirstChildWhichIsA("BasePart", true) end
+	return sun
+end
+
+local function forget(part)
+	local item = found[part]
+	if not item then return end
+	item.box:Destroy()
+	item.label:Destroy()
+	found[part] = nil
+end
+
+local function clearHelios()
+	for part in pairs(found) do forget(part) end
+end
+
+local function scanHelios()
+	local seen = {}
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if clean(obj.Name) == "heliosmodelvisual" then
+			local sun = getSunBody(obj)
+			if sun then
+				seen[sun] = true
+				if not found[sun] then
+					local box = make("BoxHandleAdornment", gui, {
+						Adornee = sun, Size = sun.Size, AlwaysOnTop = true, ZIndex = 5,
+						Color3 = Color3.fromRGB(255, 200, 0), Transparency = 0.6,
+					})
+					local label = make("BillboardGui", gui.Parent, {
+						Adornee = sun, AlwaysOnTop = true, ResetOnSpawn = false,
+						Size = UDim2.fromOffset(220, 24), StudsOffsetWorldSpace = Vector3.new(0, 4, 0),
+					})
+					local t = text("TextLabel", label, "HELIOS", UDim2.fromScale(1, 1), UDim2.new())
+					t.Name = "Label"
+					t.TextStrokeTransparency = 0
+					found[sun] = {box = box, label = label}
+					print("[Helios]", sun:GetFullName(), sun.ClassName, "size:", sun.Size)
+				end
+			end
+		end
+	end
+	for part in pairs(found) do
+		if not seen[part] then forget(part) end
+	end
+	if not next(seen) then status.Text = "Helios not loaded on this client" end
+end
+
+connect(heliosBtn.Activated, function()
+	heliosOn, nextScan = not heliosOn, 0
+	setButton(heliosBtn, "Find Helios", heliosOn)
+	if not heliosOn then
+		clearHelios()
+		status.Text = ""
+	end
+end)
+
+connect(RunService.Heartbeat, function()
+	if not heliosOn then return end
+	if os.clock() >= nextScan then
+		nextScan = os.clock() + 1
+		scanHelios()
+	end
+	for part, item in pairs(found) do
+		item.box.Size = part.Size
+		local dist = (part.Position - workspace.CurrentCamera.CFrame.Position).Magnitude
+		item.label.Label.Text = "HELIOS [" .. math.floor(dist) .. "]"
+	end
+end)
+
+-- ========== KEYS: GLOW + NAME ==========
+local keysOn, nextKeyScan = false, 0
+local keys = {} -- [object] = {glow = Highlight, label = BillboardGui, part = BasePart}
+local keysBtn = text("TextButton", frame, "Keys: OFF", UDim2.fromOffset(78, 30), UDim2.new(1, -88, 0, 144), RED)
+local KEY_COLOR = Color3.fromRGB(0, 255, 120)
+
+-- exactly "key" in any capitals, so "Monkey" or "Keyboard" do not match
+local function isKey(obj)
+	return obj.Name:lower() == "key" and (obj:IsA("BasePart") or obj:IsA("Model") or obj:IsA("Tool"))
+end
+
+local function forgetKey(obj)
+	local item = keys[obj]
+	if not item then return end
+	item.glow:Destroy()
+	item.label:Destroy()
+	keys[obj] = nil
+end
+
+local function clearKeys()
+	for obj in pairs(keys) do forgetKey(obj) end
+end
+
+local function scanKeys()
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		-- a part named Key inside a model named Key is counted once
+		if not keys[obj] and isKey(obj) and not isKey(obj.Parent) then
+			local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+			if part then
+				local glow = make("Highlight", gui, {
+					Adornee = obj, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+					FillColor = KEY_COLOR, OutlineColor = KEY_COLOR, FillTransparency = 0.3,
+				})
+				local label = make("BillboardGui", gui.Parent, {
+					Adornee = part, AlwaysOnTop = true, ResetOnSpawn = false,
+					Size = UDim2.fromOffset(200, 24), StudsOffsetWorldSpace = Vector3.new(0, 2, 0),
+				})
+				local t = text("TextLabel", label, obj.Name, UDim2.fromScale(1, 1), UDim2.new())
+				t.Name = "Label"
+				t.TextColor3 = KEY_COLOR
+				t.TextStrokeTransparency = 0
+				keys[obj] = {glow = glow, label = label, part = part}
+			end
+		end
+	end
+end
+
+connect(keysBtn.Activated, function()
+	keysOn, nextKeyScan = not keysOn, 0
+	setButton(keysBtn, "Keys", keysOn)
+	if not keysOn then clearKeys() end
+end)
+
+connect(RunService.Heartbeat, function()
+	if not keysOn then return end
+	if os.clock() >= nextKeyScan then
+		nextKeyScan = os.clock() + 1
+		scanKeys()
+	end
+	for obj, item in pairs(keys) do
+		if not obj:IsDescendantOf(workspace) or not item.part:IsDescendantOf(workspace) then
+			forgetKey(obj)
+		else
+			local dist = (item.part.Position - workspace.CurrentCamera.CFrame.Position).Magnitude
+			item.label.Label.Text = obj.Name .. " [" .. math.floor(dist) .. "]"
+		end
+	end
+end)
+
+-- ========== WINDOW ==========
+local function setVisible(v)
+	frame.Visible = v
+	showBtn.Visible = not v
+end
+connect(hideBtn.Activated, function() setVisible(false) end)
+connect(showBtn.Activated, function() setVisible(true) end)
+connect(closeBtn.Activated, function() gui:Destroy() end)
+connect(UserInputService.InputBegan, function(input, processed)
+	if not processed and input.KeyCode == OPEN_KEY then setVisible(not frame.Visible) end
+end)
+
+local dragging, dragStart, startPos
+local function isPress(input)
+	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+end
+connect(frame.InputBegan, function(input)
+	if isPress(input) and input.Position.Y - frame.AbsolutePosition.Y <= 36 then
+		dragging, dragStart, startPos = true, input.Position, frame.Position
+	end
+end)
+connect(UserInputService.InputChanged, function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local d = input.Position - dragStart
+		frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+	end
+end)
+connect(UserInputService.InputEnded, function(input)
+	if isPress(input) then dragging = false end
+end)
+
+gui.Destroying:Connect(function()
+	RunService:UnbindFromRenderStep("ZeeFreeMouse")
+	frame.Visible = false
+	freeMouse() -- restores the camera settings
+	heliosOn = false
+	clearHelios()
+	keysOn = false
+	clearKeys()
+	setNight(false)
+	setSpectate(nil)
+	stopFollow()
+	for p in pairs(rows) do
+		removeFrom(tags, p)
+		removeFrom(highlights, p)
+	end
+	for _, c in ipairs(connections) do c:Disconnect() end
+end)
