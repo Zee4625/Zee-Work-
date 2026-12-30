@@ -180,7 +180,7 @@ track(gamesTabMobile, "Mobile")
 local mobileGamesList = {
     "1 VS All", "0.2 DOMAIN", "99 nights in the forest", "Anime Final Quest", "Attack on titan revolution", "Bee-BSS", "Blind shot", "Blox Fruits",
     "Brainroot tower", "Build a boat", "Death rails", "DESCENT", "Driving Empire",
-    "Elemental dungeons",  "Excuse me sir", "Fisch", "Fps-guns", "FNAF CO-OP", "HELIOS", "FNAF Eternal Nights", "Hunty Zombie", "Lumber Tycoon 2",
+    "Elemental dungeons",  "Excuse me sir", "Fisch", "Fps-guns", "FNAF CO-OP", "FNAF Eternal Nights", "HELIOS", "Hunty Zombie", "Lumber Tycoon 2",
     "MM2", "Op blade", "PIXEL BLADE", "Project Smash", "Protect the house", "Survive on a draft", "Survival in bikini bottom", "Tha Bronx 3",
     "The Forge-BETA!", "The Lost Front", "Trident Survival", "TSB", "Uma Race",
     "Weak Legacy 2", "Wierd Gun Game"
