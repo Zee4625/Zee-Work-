@@ -279,6 +279,9 @@ exeTab:Button("Game-File-Inspect", function()
     loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/Zee-Work-/refs/heads/main/File-Explorer-File-Scaner"))()
 end)
 
+exeTab:Button("Player-Spy", function()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/Zee4625/Zee-Work-/refs/heads/main/Spectate%3DSpy"))()
+end)
 ---------------------------------------------------------
 -- TAB 7: SEARCH
 ---------------------------------------------------------
