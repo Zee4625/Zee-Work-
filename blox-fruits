@@ -1,0 +1,1005 @@
+-- Made by Zee Works
+-- LocalScript: place it in StarterPlayer > StarterPlayerScripts
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local OPEN_KEY = Enum.KeyCode.Q
+local FLY_SPEED = 215 -- studs per second, default (changed by the slider)
+local RED, GREEN = Color3.fromRGB(200, 60, 60), Color3.fromRGB(50, 170, 90)
+local PURPLE, GRAY = Color3.fromRGB(90, 80, 200), Color3.fromRGB(55, 55, 68)
+
+local old = playerGui:FindFirstChild("ItemHighlightGUI")
+if old then old:Destroy() end
+
+local connections = {}
+local function connect(signal, fn)
+	table.insert(connections, signal:Connect(fn))
+end
+
+-- ========== GUI ==========
+local gui = Instance.new("ScreenGui")
+gui.Name = "ItemHighlightGUI"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 2147483647
+gui.AutoLocalize = false -- no auto-translate
+gui.Parent = playerGui
+
+local function make(class, parent, props)
+	local obj = Instance.new(class)
+	if obj:IsA("GuiBase2d") then obj.AutoLocalize = false end -- keep English
+	for k, v in pairs(props) do obj[k] = v end
+	obj.Parent = parent
+	return obj
+end
+
+local function tween(obj, time, props, style)
+	TweenService:Create(obj, TweenInfo.new(time, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play()
+end
+
+-- buttons grow on hover and shrink when pressed
+local function animate(button)
+	local scale = make("UIScale", button, {})
+	button.MouseEnter:Connect(function() tween(scale, 0.12, {Scale = 1.05}) end)
+	button.MouseLeave:Connect(function() tween(scale, 0.12, {Scale = 1}) end)
+	button.MouseButton1Down:Connect(function() tween(scale, 0.08, {Scale = 0.92}) end)
+	button.MouseButton1Up:Connect(function() tween(scale, 0.12, {Scale = 1}) end)
+end
+
+local function text(class, parent, str, size, pos, color)
+	local obj = make(class, parent, {
+		Text = str, Size = size, Position = pos, TextSize = 14,
+		Font = Enum.Font.GothamBold, TextColor3 = Color3.new(1, 1, 1),
+		BackgroundColor3 = color or Color3.new(), BackgroundTransparency = color and 0 or 1,
+	})
+	make("UICorner", obj, {CornerRadius = UDim.new(0, 8)})
+	if class == "TextButton" then animate(obj) end
+	return obj
+end
+
+local frame = make("Frame", gui, {
+	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(400, 300), BackgroundColor3 = Color3.fromRGB(16, 17, 28), Active = true,
+})
+make("UICorner", frame, {CornerRadius = UDim.new(0, 12)})
+local stroke = make("UIStroke", frame, {Thickness = 2})
+
+text("TextLabel", frame, "Zee Works", UDim2.fromOffset(120, 36), UDim2.fromOffset(12, 0))
+local hideBtn = text("TextButton", frame, "–", UDim2.fromOffset(28, 24), UDim2.new(1, -68, 0, 6), Color3.fromRGB(70, 70, 85))
+local closeBtn = text("TextButton", frame, "X", UDim2.fromOffset(28, 24), UDim2.new(1, -36, 0, 6), RED)
+local showBtn = text("TextButton", gui, "Show [Q]", UDim2.fromOffset(90, 34), UDim2.new(0, 12, 0.5, 0), PURPLE)
+showBtn.Visible = false
+
+-- ========== TABS ==========
+local playersTab = text("TextButton", frame, "Players", UDim2.fromOffset(80, 32), UDim2.fromOffset(10, 44), PURPLE)
+local farmTab = text("TextButton", frame, "Farm", UDim2.fromOffset(80, 32), UDim2.fromOffset(10, 82), GRAY)
+local miscTab = text("TextButton", frame, "Misc", UDim2.fromOffset(80, 32), UDim2.fromOffset(10, 120), GRAY)
+local settingsTab = text("TextButton", frame, "Settings", UDim2.fromOffset(80, 32), UDim2.fromOffset(10, 158), GRAY)
+local holidayTab = text("TextButton", frame, "Holiday", UDim2.fromOffset(80, 32), UDim2.fromOffset(10, 196), GRAY)
+local rarityTab = text("TextButton", frame, "Rarity", UDim2.fromOffset(80, 32), UDim2.fromOffset(10, 234), GRAY)
+
+local function makePage()
+	return make("Frame", frame, {
+		Size = UDim2.new(1, -112, 0, 210), Position = UDim2.fromOffset(100, 44),
+		BackgroundTransparency = 1,
+	})
+end
+local playersPage, farmPage = makePage(), makePage()
+make("Frame", frame, {Size = UDim2.new(0, 1, 1, -52), Position = UDim2.fromOffset(95, 44), BackgroundColor3 = GRAY, BorderSizePixel = 0})
+
+local miscPage, settingsPage, holidayPage, rarityPage = makePage(), makePage(), makePage(), makePage()
+local tabs = {[playersTab] = playersPage, [farmTab] = farmPage, [miscTab] = miscPage,
+	[settingsTab] = settingsPage, [holidayTab] = holidayPage, [rarityTab] = rarityPage}
+
+local function setTab(selected)
+	for button, page in pairs(tabs) do
+		page.Visible = button == selected
+		tween(button, 0.2, {BackgroundColor3 = button == selected and PURPLE or GRAY})
+	end
+	local page = tabs[selected]
+	page.Position = UDim2.fromOffset(130, 44)
+	tween(page, 0.25, {Position = UDim2.fromOffset(100, 44)})
+end
+setTab(playersTab) -- default tab
+
+for button in pairs(tabs) do
+	connect(button.Activated, function() setTab(button) end)
+end
+
+-- status is visible on all tabs
+local status = text("TextLabel", frame, "", UDim2.new(1, -112, 0, 30), UDim2.fromOffset(100, 260))
+local farmBtn = text("TextButton", farmPage, "Chest Farm: OFF", UDim2.new(1, 0, 0, 38), UDim2.fromOffset(0, 0), RED)
+local fruitBtn = text("TextButton", farmPage, "Fruit Farm: OFF", UDim2.new(1, 0, 0, 38), UDim2.fromOffset(0, 46), RED)
+local holidayBtn = text("TextButton", holidayPage, "Gift Farm: OFF", UDim2.new(1, 0, 0, 38), UDim2.fromOffset(0, 0), RED)
+
+-- ========== FRUIT RARITIES ==========
+local RARITIES = {
+	{name = "Common", color = Color3.fromRGB(150, 150, 160),
+		fruits = {"Rocket", "Spin", "Blade", "Spring", "Bomb", "Smoke", "Spike"}},
+	{name = "Uncommon", color = Color3.fromRGB(50, 130, 240),
+		fruits = {"Flame", "Ice", "Sand", "Dark", "Eagle", "Diamond"}},
+	{name = "Rare", color = Color3.fromRGB(155, 70, 220),
+		fruits = {"Light", "Rubber", "Ghost", "Magma"}},
+	{name = "Legendary", color = Color3.fromRGB(235, 90, 180),
+		fruits = {"Quake", "Buddha", "Love", "Creation", "Spider", "Sound", "Phoenix", "Portal",
+			"Lightning", "Pain", "Blizzard"}},
+	{name = "Mythical", color = Color3.fromRGB(230, 50, 50),
+		fruits = {"Gravity", "Mammoth", "T-Rex", "Dough", "Shadow", "Gas", "Spirit", "Tiger", "Yeti",
+			"Magnet", "Venom", "Kitsune", "Control", "Dragon"}},
+	-- fruits whose name does not show which fruit they are
+	{name = "Unknown", color = Color3.fromRGB(200, 130, 40), fruits = {}},
+}
+
+-- "T-Rex Fruit" -> "trex"
+local function clean(str)
+	return (str:lower():gsub("fruit", ""):gsub("[^%a]", ""))
+end
+
+local rarityByFruit, wantedRarity = {}, {}
+for i, rarity in ipairs(RARITIES) do
+	rarity.rank = rarity.name == "Unknown" and 0 or i
+	wantedRarity[rarity.name] = true -- everything is collected by default
+	for _, fruit in ipairs(rarity.fruits) do
+		local key = clean(fruit)
+		rarityByFruit[key] = rarity
+		rarityByFruit[key .. key] = rarity -- names like "Bomb-Bomb"
+	end
+end
+
+local function getRarity(part)
+	local item = part.Parent
+	local name = item:GetAttribute("OriginalName") or item.Name
+	return rarityByFruit[clean(tostring(name))] or RARITIES[#RARITIES]
+end
+
+-- ========== RARITY FILTER ==========
+local priorityRare = false
+local rarityButtons = {}
+local prioRarity = {} -- these fruits pause Chest Farm (PRIO button)
+
+-- shortcut on the Farm tab: shows the filter and opens the Rarity tab
+local filterBtn = text("TextButton", farmPage, "", UDim2.new(1, 0, 0, 28), UDim2.fromOffset(0, 182), GRAY)
+filterBtn.TextSize = 12
+connect(filterBtn.Activated, function() setTab(rarityTab) end)
+
+local function refreshRarity()
+	local got, skipped = {}, {}
+	for _, rarity in ipairs(RARITIES) do
+		local on = wantedRarity[rarity.name]
+		table.insert(on and got or skipped, rarity.name)
+		local button = rarityButtons[rarity.name]
+		button.Text = rarity.name .. (on and ": GET" or ": SKIP")
+		button.BackgroundColor3 = on and rarity.color or GRAY
+	end
+	local summary
+	if #skipped == 0 then
+		summary = "ALL"
+	elseif #got == 0 then
+		summary = "NOTHING"
+	elseif #got <= 2 then
+		summary = "only " .. table.concat(got, ", ")
+	elseif #skipped <= 2 then
+		summary = "skip " .. table.concat(skipped, ", ")
+	else
+		summary = #got .. " rarities"
+	end
+	filterBtn.Text = "Fruits: " .. summary .. "  >"
+end
+
+local function setFilter(rule)
+	for i, rarity in ipairs(RARITIES) do
+		wantedRarity[rarity.name] = rule(i, rarity.name)
+	end
+	refreshRarity()
+end
+
+-- presets (top row)
+local PRESETS = {
+	{"All", function() return true end},
+	{"No Comm.", function(_, name) return name ~= "Common" end},
+	{"Rare+", function(i) return i >= 3 and i <= 5 end},
+	{"Legend+", function(i) return i == 4 or i == 5 end},
+	{"Mythic", function(i) return i == 5 end},
+}
+for i, preset in ipairs(PRESETS) do
+	local button = text("TextButton", rarityPage, preset[1], UDim2.new(0.2, -3, 0, 24),
+		UDim2.new((i - 1) * 0.2, 1, 0, 0), GRAY)
+	button.TextSize = 11
+	connect(button.Activated, function() setFilter(preset[2]) end)
+end
+
+-- one row per rarity: GET/SKIP + ONLY
+for i, rarity in ipairs(RARITIES) do
+	local y = 28 + (i - 1) * 26
+	local button = text("TextButton", rarityPage, "", UDim2.new(1, -104, 0, 23), UDim2.fromOffset(0, y), rarity.color)
+	local only = text("TextButton", rarityPage, "ONLY", UDim2.fromOffset(52, 23), UDim2.new(1, -100, 0, y), GRAY)
+	only.TextSize = 12
+	local prio = text("TextButton", rarityPage, "PRIO", UDim2.fromOffset(44, 23), UDim2.new(1, -44, 0, y), GRAY)
+	prio.TextSize = 12
+	connect(prio.Activated, function()
+		prioRarity[rarity.name] = not prioRarity[rarity.name]
+		prio.BackgroundColor3 = prioRarity[rarity.name] and GREEN or GRAY
+	end)
+	rarityButtons[rarity.name] = button
+	connect(button.Activated, function()
+		wantedRarity[rarity.name] = not wantedRarity[rarity.name]
+		refreshRarity()
+	end)
+	connect(only.Activated, function()
+		setFilter(function(_, name) return name == rarity.name end)
+	end)
+end
+
+local priorityBtn = text("TextButton", rarityPage, "Priority: NEAREST", UDim2.new(1, 0, 0, 24),
+	UDim2.fromOffset(0, 186), GRAY)
+connect(priorityBtn.Activated, function()
+	priorityRare = not priorityRare
+	priorityBtn.Text = "Priority: " .. (priorityRare and "RAREST FIRST" or "NEAREST")
+	priorityBtn.BackgroundColor3 = priorityRare and GREEN or GRAY
+end)
+
+refreshRarity()
+
+-- ========== SPEED SLIDER ==========
+local function isPress(input)
+	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+end
+
+local sliding -- the slideTo function of the slider being dragged
+local function makeSlider(page, y, name, min, max, default, onChange)
+	local label = text("TextLabel", page, "", UDim2.new(1, 0, 0, 18), UDim2.fromOffset(0, y))
+	local bar = text("TextButton", page, "", UDim2.new(1, 0, 0, 14), UDim2.fromOffset(0, y + 24), GRAY)
+	bar.AutoButtonColor = false
+	bar:FindFirstChildOfClass("UIScale"):Destroy()
+	local fill = make("Frame", bar, {BackgroundColor3 = PURPLE, BorderSizePixel = 0})
+	make("UICorner", fill, {})
+	local function set(value)
+		value = math.floor(math.clamp(value, min, max))
+		fill.Size = UDim2.fromScale((value - min) / (max - min), 1)
+		label.Text = name .. ": " .. value
+		onChange(value)
+	end
+	local function slideTo(x)
+		set(min + (x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X * (max - min))
+	end
+	connect(bar.InputBegan, function(input)
+		if isPress(input) then sliding = slideTo slideTo(input.Position.X) end
+	end)
+	set(default)
+end
+connect(UserInputService.InputChanged, function(input)
+	if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		sliding(input.Position.X)
+	end
+end)
+connect(UserInputService.InputEnded, function(input)
+	if isPress(input) then sliding = nil end
+end)
+
+makeSlider(farmPage, 92, "Fly speed", 20, 350, FLY_SPEED, function(v) FLY_SPEED = v end)
+
+-- ========== HOLIDAY SETTINGS ==========
+local HIT_DELAY, STAND_DISTANCE = 1 / 3, 3
+makeSlider(holidayPage, 52, "Hits per second", 1, 10, 3, function(v) HIT_DELAY = 1 / v end)
+makeSlider(holidayPage, 102, "Range (studs)", 3, 25, 3, function(v) STAND_DISTANCE = v end)
+
+-- ========== FIND CHESTS (all types, no distance limit) ==========
+-- a chest = anything touchable whose name, or a parent's name, contains "chest"
+local function isChest(part)
+	if not part:IsA("BasePart") or not part.CanTouch then return false end
+	if not part:FindFirstChildOfClass("TouchTransmitter") then return false end
+	local obj, inModel = part, false
+	while obj and obj ~= workspace do
+		if obj.Name:lower():find("chest") then
+			inModel = obj ~= part
+			return part.Transparency < 1 or inModel
+		end
+		obj = obj.Parent
+	end
+	return false
+end
+
+-- some games keep characters in workspace.Characters
+local function getChar(p)
+	local folder = workspace:FindFirstChild("Characters")
+	return folder and folder:FindFirstChild(p.Name) or p.Character
+end
+
+-- a fruit = the Handle of something named "...fruit" that nobody is holding
+local function isFruit(part)
+	if part.Name ~= "Handle" or not part:IsA("BasePart") or not part.CanTouch then return false end
+	if not part:FindFirstChildOfClass("TouchTransmitter") then return false end
+	if not part.Parent.Name:lower():find("fruit") then return false end
+	local obj = part.Parent
+	while obj and obj ~= workspace do
+		if obj:FindFirstChildOfClass("Humanoid") then return false end
+		obj = obj.Parent
+	end
+	return true
+end
+
+local chestOn, fruitOn, holidayOn = false, false, false
+
+-- a gift = the RibbonBody of a box inside workspace.ChristmasGiftBoxes
+local function isGift(part)
+	local folder = workspace:FindFirstChild("ChristmasGiftBoxes")
+	return folder ~= nil and part.Name == "RibbonBody" and part:IsA("BasePart")
+		and part.Transparency < 1 and part:IsDescendantOf(folder)
+end
+
+-- a PRIO fruit while Chest Farm is on (even if Fruit Farm is off)
+local function isPriority(part)
+	return chestOn and isFruit(part) and prioRarity[getRarity(part).name] == true
+end
+
+local function isWanted(part)
+	return isPriority(part)
+		or (chestOn and isChest(part))
+		or (fruitOn and isFruit(part) and wantedRarity[getRarity(part).name])
+		or (holidayOn and isGift(part))
+end
+
+-- after a visit, that spot is ignored for COOLDOWN seconds
+local COOLDOWN, SAME_SPOT = 50, 10
+local visited = {} -- {pos = Vector3, expires = time}
+local function onCooldown(pos)
+	for i = #visited, 1, -1 do
+		if visited[i].expires < os.clock() then
+			table.remove(visited, i)
+		elseif (visited[i].pos - pos).Magnitude < SAME_SPOT then
+			return true
+		end
+	end
+	return false
+end
+local function markVisited(pos)
+	table.insert(visited, {pos = pos, expires = os.clock() + COOLDOWN})
+end
+
+local known = {} -- positions of chests seen so far (kept after they stream out)
+local function keyOf(pos)
+	return math.floor(pos.X) .. "," .. math.floor(pos.Y) .. "," .. math.floor(pos.Z)
+end
+
+local function nearestChest(from)
+	local best, bestDist, bestRank = nil, math.huge, -1
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if isWanted(obj) then
+			local chest = isChest(obj)
+			if chest then known[keyOf(obj.Position)] = obj.Position end
+			if not onCooldown(obj.Position) then
+				local dist = (obj.Position - from).Magnitude
+				local rank = 0
+				if priorityRare and not chest and isFruit(obj) then rank = getRarity(obj).rank end
+				if isPriority(obj) then rank = 100 + getRarity(obj).rank end
+				if rank > bestRank or (rank == bestRank and dist < bestDist) then
+					best, bestDist, bestRank = obj, dist, rank
+				end
+			end
+		end
+	end
+	return best
+end
+
+-- PRIO fruits we already flew to (so we don't get stuck on one)
+local tried = setmetatable({}, {__mode = "k"})
+local nextPrioScan = 0
+local prioSeen = {} -- PRIO fruits seen before (kept even if they stream out)
+local prioPoint -- remembered position we are flying back to
+local closeSince, closeTarget -- how long we have been right on a fruit
+
+local function findPriority(from)
+	local best, bestScore, bestDist = nil, -1, math.huge
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if isPriority(obj) and (tried[obj] or 0) < os.clock() then
+			prioSeen[obj] = {pos = obj.Position, rarity = getRarity(obj).name}
+			local score, dist = getRarity(obj).rank, (obj.Position - from).Magnitude
+			if score > bestScore or (score == bestScore and dist < bestDist) then
+				best, bestScore, bestDist = obj, score, dist
+			end
+		end
+	end
+	return best
+end
+
+local function rememberedPriority(from)
+	local best, bestDist = nil, math.huge
+	for fruit, info in pairs(prioSeen) do
+		local dist = (info.pos - from).Magnitude
+		if (tried[fruit] or 0) < os.clock() and prioRarity[info.rarity] and dist < bestDist then
+			best, bestDist = info.pos, dist
+		end
+	end
+	return best
+end
+
+-- we are there: forget every fruit remembered at this spot
+local function forgetSpot(pos)
+	for fruit, info in pairs(prioSeen) do
+		if (info.pos - pos).Magnitude < 20 then prioSeen[fruit] = nil end
+	end
+end
+
+-- ========== FLY ==========
+local farming, target, startedAt, nextSearch = false, nil, 0, 0
+local gyro, velocity
+local changed = {}
+local follow -- player we are flying to
+local rows = {}
+
+-- ========== EXPLORE (loads far areas of the map) ==========
+local STEP, MAX_RING = 300, 20
+local point, origin
+local spiralIndex, sx, sz, dx, dz = 0, 0, 0, 1, 0
+
+local function resetExplore()
+	point, origin = nil, nil
+	spiralIndex, sx, sz, dx, dz = 0, 0, 0, 1, 0
+end
+
+local function nextPoint(from)
+	-- first: a chest we saw before that is not on cooldown
+	local bestDist = math.huge
+	point = nil
+	for _, pos in pairs(chestOn and known or {}) do
+		local dist = (pos - from).Magnitude
+		if dist < bestDist and not onCooldown(pos) then
+			point, bestDist = pos, dist
+		end
+	end
+	if point then return end
+	-- otherwise: square spiral around the start position
+	origin = origin or from
+	if math.max(math.abs(sx), math.abs(sz)) >= MAX_RING then
+		spiralIndex, sx, sz, dx, dz = 0, 0, 0, 1, 0
+	end
+	if sx == sz or (sx < 0 and sx == -sz) or (sx > 0 and sx == 1 - sz) then
+		if spiralIndex > 0 then dx, dz = -dz, dx end
+	end
+	sx, sz = sx + dx, sz + dz
+	spiralIndex += 1
+	point = origin + Vector3.new(sx * STEP, 0, sz * STEP)
+end
+
+local function removeMovers()
+	if gyro then gyro:Destroy() gyro = nil end
+	if velocity then velocity:Destroy() velocity = nil end
+	for part in pairs(changed) do part.CanCollide = true end
+	table.clear(changed)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if root then root.AssemblyLinearVelocity = Vector3.zero end
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if hum then hum.PlatformStand = false end
+end
+
+local function setFarm(on)
+	farming, target, follow = on, nil, nil
+	prioPoint, closeSince, closeTarget, nextPrioScan = nil, nil, nil, 0
+	table.clear(prioSeen)
+	if not on then chestOn, fruitOn, holidayOn = false, false, false end
+	resetExplore()
+	for _, row in pairs(rows) do row.go.Text = "Go" end
+	if not on then removeMovers() end
+	farmBtn.Text = "Chest Farm: " .. (chestOn and "ON" or "OFF")
+	farmBtn.BackgroundColor3 = chestOn and GREEN or RED
+	fruitBtn.Text = "Fruit Farm: " .. (fruitOn and "ON" or "OFF")
+	fruitBtn.BackgroundColor3 = fruitOn and GREEN or RED
+	holidayBtn.Text = "Gift Farm: " .. (holidayOn and "ON" or "OFF")
+	holidayBtn.BackgroundColor3 = holidayOn and GREEN or RED
+	status.Text = ""
+end
+
+connect(RunService.Stepped, function()
+	if not (farming or follow) or not player.Character then return end
+	for _, part in ipairs(player.Character:GetDescendants()) do
+		if part:IsA("BasePart") and part.CanCollide then
+			changed[part] = true
+			part.CanCollide = false
+		end
+	end
+end)
+
+-- ========== HOLIDAY: HIT GIFTS ==========
+local nextHit = 0
+
+local function nearGift(root)
+	return holidayOn and not follow and target ~= nil
+		and (target.Position - root.Position).Magnitude < STAND_DISTANCE + 5
+end
+
+-- the tool with ToolTip "Melee", otherwise the first one in the Backpack
+local function getMelee()
+	local first
+	for _, container in ipairs({player.Character, player:FindFirstChildOfClass("Backpack")}) do
+		for _, tool in ipairs(container:GetChildren()) do
+			if tool:IsA("Tool") then
+				if tool.ToolTip == "Melee" then return tool end
+				first = first or tool
+			end
+		end
+	end
+	return first
+end
+
+connect(RunService.Heartbeat, function()
+	stroke.Color = Color3.fromHSV((os.clock() * 0.2) % 1, 0.8, 1)
+	if not (farming or follow) then return end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local hum = character and character:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then target = nil return end
+
+	if not velocity or velocity.Parent ~= root then
+		removeMovers()
+		gyro = make("BodyGyro", root, {MaxTorque = Vector3.new(4e5, 4e5, 4e5), P = 1e4, CFrame = root.CFrame})
+		velocity = make("BodyVelocity", root, {MaxForce = Vector3.new(1e6, 1e6, 1e6), Velocity = Vector3.zero})
+	end
+	hum.PlatformStand = not nearGift(root) -- stand up while hitting
+
+	local goalPos, goalName
+	if follow then
+		local char = getChar(follow)
+		local part = char and char:FindFirstChild("HumanoidRootPart")
+		if not part then
+			velocity.Velocity = Vector3.zero
+			status.Text = "Player not loaded"
+			return
+		end
+		goalPos, goalName = part.Position, follow.DisplayName
+	else
+		if target and (not target:IsDescendantOf(workspace) or not isWanted(target)) then
+			target = nil
+			nextPrioScan = 0 -- picked up or gone: look for the next PRIO fruit now
+		end
+		-- a PRIO fruit appeared: drop the chest and go to the fruit
+		if chestOn and os.clock() >= nextPrioScan then
+			nextPrioScan = os.clock() + 0.5
+			if not (target and isPriority(target)) then
+				local fruit = findPriority(root.Position)
+				if fruit then
+					target, startedAt, point, prioPoint = fruit, os.clock(), nil, nil
+				else
+					-- none visible: go back to one we saw earlier before doing chests
+					prioPoint = rememberedPriority(root.Position)
+					if prioPoint then target, point = nil, nil end
+				end
+			end
+		end
+		if not chestOn then prioPoint = nil end
+		if not target and not prioPoint and os.clock() >= nextSearch then
+			nextSearch = os.clock() + 1
+			target, startedAt = nearestChest(root.Position), os.clock()
+			if target then point = nil end
+		end
+		if target then
+			goalPos, goalName = target.Position, target.Name
+			if isFruit(target) then
+				goalName = target.Parent.Name .. " (" .. getRarity(target).name .. ")"
+				if isPriority(target) then goalName = "PRIO: " .. goalName end
+			end
+		elseif prioPoint then
+			goalPos, goalName = prioPoint, "PRIO: going back"
+		else
+			if not point then nextPoint(root.Position) end
+			goalPos, goalName = point, "Searching..."
+		end
+	end
+
+	if holidayOn and target and not follow then
+		local away = (root.Position - target.Position) * Vector3.new(1, 0, 1)
+		away = away.Magnitude > 0.1 and away.Unit or Vector3.zAxis
+		goalPos, goalName = target.Position + away * STAND_DISTANCE, "Gift" -- stay next to the gift
+	end
+
+	local offset = goalPos - root.Position
+	local dist = offset.Magnitude
+	status.Text = goalName .. " | " .. math.floor(dist) .. " studs"
+	velocity.Velocity = dist > 1 and offset.Unit * math.min(FLY_SPEED, dist * 8) or Vector3.zero
+
+	local flat = Vector3.new(offset.X, 0, offset.Z)
+	if flat.Magnitude > 1 then
+		gyro.CFrame = CFrame.lookAt(root.Position, root.Position + flat)
+	end
+
+	if nearGift(root) then
+		local look = Vector3.new(target.Position.X, root.Position.Y, target.Position.Z)
+		if (look - root.Position).Magnitude > 0.1 then
+			gyro.CFrame = CFrame.lookAt(root.Position, look)
+		end
+		local tool = getMelee()
+		if tool and tool.Parent ~= character then
+			hum:EquipTool(tool)
+		elseif tool and os.clock() >= nextHit then
+			nextHit = os.clock() + HIT_DELAY
+			-- if your game has a BindableEvent "AttackRequest" in the player, use it;
+			-- otherwise activate the tool
+			local attack = player:FindFirstChild("AttackRequest")
+			if attack then attack:Fire(target) else tool:Activate() end
+		end
+	end
+
+	if follow then
+		if dist < 5 then
+			setFarm(false)
+			status.Text = "Arrived"
+		end
+	elseif target then
+		local reached = not holidayOn and dist < 4
+		if isFruit(target) then
+			-- fly right into the fruit; give up only after 3 seconds on top of it
+			if closeTarget ~= target then closeTarget, closeSince = target, nil end
+			if dist < 2 then closeSince = closeSince or os.clock() else closeSince = nil end
+			reached = closeSince ~= nil and os.clock() - closeSince > 3
+		end
+		if reached or os.clock() - startedAt > dist / FLY_SPEED + 30 then
+			markVisited(target.Position)
+			if isPriority(target) then tried[target] = os.clock() + COOLDOWN end
+			target = nil
+			nextSearch = os.clock() + 0.5
+			nextPrioScan = 0 -- look for the next PRIO fruit first
+		end
+	elseif prioPoint then
+		if dist < 20 then
+			forgetSpot(prioPoint)
+			prioPoint, nextPrioScan = nil, 0
+		end
+	elseif point and dist < 20 then
+		markVisited(point)
+		point = nil
+	end
+end)
+
+-- ========== PLAYERS: NAMES + SPECTATE + GO ==========
+local spectating
+local list = make("ScrollingFrame", playersPage, {
+	Size = UDim2.new(1, 0, 1, -34), Position = UDim2.fromOffset(0, 34),
+	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4,
+	CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+})
+make("UIListLayout", list, {Padding = UDim.new(0, 4)})
+local showAll = false
+local shown = {} -- [player] = true
+local tags = {} -- [player] = BillboardGui
+local playerColor = Color3.new(1, 1, 1)
+
+local function makeTag()
+	-- not inside the ScreenGui, or it won't render
+	local tag = make("BillboardGui", playerGui, {
+		AlwaysOnTop = true, MaxDistance = math.huge, ResetOnSpawn = false,
+		Size = UDim2.fromOffset(300, 50), StudsOffsetWorldSpace = Vector3.new(0, 2.5, 0),
+	})
+	make("TextLabel", tag, {
+		Name = "Label", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBold, TextStrokeTransparency = 0,
+	})
+	return tag
+end
+
+local function updateTag(tag, part, name, color)
+	local dist = (part.Position - workspace.CurrentCamera.CFrame.Position).Magnitude
+	tag.Adornee = part
+	tag.Label.TextColor3 = color
+	tag.Label.TextSize = math.floor(math.clamp(12 + dist / 25, 12, 34)) -- farther = bigger
+	tag.Label.Text = name .. " [" .. math.floor(dist) .. "]"
+end
+
+local allBtn = text("TextButton", playersPage, "All names: OFF", UDim2.new(1, 0, 0, 28), UDim2.fromOffset(0, 0), RED)
+
+local function removeTag(who)
+	if tags[who] then tags[who]:Destroy() tags[who] = nil end
+end
+
+local function refreshButtons()
+	allBtn.Text = "All names: " .. (showAll and "ON" or "OFF")
+	allBtn.BackgroundColor3 = showAll and GREEN or RED
+	for p, row in pairs(rows) do
+		row.tag.BackgroundColor3 = (showAll or shown[p]) and GREEN or GRAY
+	end
+end
+
+connect(allBtn.Activated, function()
+	showAll = not showAll
+	if not showAll then table.clear(shown) end
+	refreshButtons()
+end)
+
+connect(RunService.RenderStepped, function()
+	for p in pairs(rows) do
+		local char = (showAll or shown[p]) and getChar(p)
+		local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
+		if not head then
+			removeTag(p)
+			continue
+		end
+		if not tags[p] or not tags[p].Parent then tags[p] = makeTag() end
+		updateTag(tags[p], head, p.DisplayName, playerColor)
+	end
+end)
+
+local function setSpectate(who)
+	spectating = who
+	for p, row in pairs(rows) do
+		row.view.Text = p == who and "Stop" or "View"
+	end
+	if not who then
+		local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if hum then workspace.CurrentCamera.CameraSubject = hum end
+	end
+end
+
+local function addRow(who)
+	if who == player or rows[who] then return end
+	local row = make("Frame", list, {Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = Color3.fromRGB(35, 36, 54)})
+	local name = text("TextLabel", row, who.DisplayName, UDim2.new(1, -160, 1, 0), UDim2.fromOffset(6, 0))
+	name.TextXAlignment = Enum.TextXAlignment.Left
+	name.TextTruncate = Enum.TextTruncate.AtEnd
+	local tagBtn = text("TextButton", row, "Name", UDim2.fromOffset(50, 24), UDim2.new(1, -152, 0, 3), GRAY)
+	local view = text("TextButton", row, "View", UDim2.fromOffset(46, 24), UDim2.new(1, -98, 0, 3), PURPLE)
+	local go = text("TextButton", row, "Go", UDim2.fromOffset(44, 24), UDim2.new(1, -48, 0, 3), GREEN)
+	rows[who] = {frame = row, view = view, go = go, tag = tagBtn}
+	refreshButtons()
+	tagBtn.Activated:Connect(function()
+		if showAll then -- turning one off while "all" is on keeps the others
+			showAll = false
+			for p in pairs(rows) do shown[p] = true end
+		end
+		shown[who] = not shown[who] or nil
+		refreshButtons()
+	end)
+	view.Activated:Connect(function()
+		setSpectate(spectating ~= who and who or nil)
+	end)
+	go.Activated:Connect(function()
+		local stopping = follow == who
+		setSpectate(nil)
+		setFarm(false)
+		if not stopping then
+			follow = who
+			go.Text = "Stop"
+		end
+	end)
+end
+
+for _, who in ipairs(Players:GetPlayers()) do addRow(who) end
+connect(Players.PlayerAdded, addRow)
+connect(Players.PlayerRemoving, function(who)
+	if spectating == who then setSpectate(nil) end
+	if follow == who then setFarm(false) end
+	removeTag(who)
+	shown[who] = nil
+	if rows[who] then rows[who].frame:Destroy() rows[who] = nil end
+end)
+connect(RunService.RenderStepped, function()
+	local char = spectating and getChar(spectating)
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then workspace.CurrentCamera.CameraSubject = hum end
+end)
+
+-- ========== FRUIT NAMES ==========
+local fruitNames, fruitTags, nextScan = false, {}, 0
+local fruitNameBtn = text("TextButton", farmPage, "Fruit Names: OFF", UDim2.new(1, 0, 0, 32), UDim2.fromOffset(0, 146), RED)
+
+local function clearFruitTags()
+	for part, tag in pairs(fruitTags) do tag:Destroy() end
+	table.clear(fruitTags)
+end
+
+connect(fruitNameBtn.Activated, function()
+	fruitNames, nextScan = not fruitNames, 0
+	fruitNameBtn.Text = "Fruit Names: " .. (fruitNames and "ON" or "OFF")
+	fruitNameBtn.BackgroundColor3 = fruitNames and GREEN or RED
+	if not fruitNames then clearFruitTags() end
+end)
+
+connect(RunService.RenderStepped, function()
+	if not fruitNames then return end
+	if os.clock() >= nextScan then
+		nextScan = os.clock() + 1
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if not fruitTags[obj] and isFruit(obj) then fruitTags[obj] = makeTag() end
+		end
+	end
+	for part, tag in pairs(fruitTags) do
+		if part:IsDescendantOf(workspace) and isFruit(part) then
+			local rarity = getRarity(part)
+			updateTag(tag, part, part.Parent.Name .. " (" .. rarity.name .. ")", rarity.color)
+		else
+			tag:Destroy()
+			fruitTags[part] = nil
+		end
+	end
+end)
+
+-- ========== MISC: BOAT SPEED ==========
+local boatOn, boatSpeed = false, 100
+local boatSeat, oldMaxSpeed
+local boatBtn = text("TextButton", miscPage, "Boat Speed: OFF", UDim2.new(1, 0, 0, 38), UDim2.fromOffset(0, 0), RED)
+makeSlider(miscPage, 48, "Boat speed", 20, 300, boatSpeed, function(v) boatSpeed = v end)
+local boatStatus = text("TextLabel", miscPage, "", UDim2.new(1, 0, 0, 36), UDim2.fromOffset(0, 96))
+boatStatus.TextWrapped = true
+
+local function releaseBoat()
+	if boatSeat then boatSeat.MaxSpeed = oldMaxSpeed end
+	boatSeat = nil
+	boatStatus.Text = ""
+end
+
+connect(boatBtn.Activated, function()
+	boatOn = not boatOn
+	boatBtn.Text = "Boat Speed: " .. (boatOn and "ON" or "OFF")
+	boatBtn.BackgroundColor3 = boatOn and GREEN or RED
+	if not boatOn then releaseBoat() end
+end)
+
+connect(RunService.Stepped, function()
+	if not boatOn then return end
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	local seat = hum and hum.SeatPart
+	local boats = workspace:FindFirstChild("Boats")
+	if not (seat and boats and seat:IsA("VehicleSeat") and seat:IsDescendantOf(boats)) then
+		releaseBoat()
+		boatStatus.Text = "Sit in a boat's driver seat"
+		return
+	end
+	if seat ~= boatSeat then
+		releaseBoat()
+		boatSeat, oldMaxSpeed = seat, seat.MaxSpeed
+	end
+	seat.MaxSpeed = boatSpeed
+	boatStatus.Text = "Driving: " .. seat.Parent.Name
+	local look = seat.CFrame.LookVector
+	local flat = Vector3.new(look.X, 0, look.Z)
+	if seat.ThrottleFloat ~= 0 and flat.Magnitude > 0 then
+		local move = flat.Unit * boatSpeed * seat.ThrottleFloat
+		seat.AssemblyLinearVelocity = Vector3.new(move.X, seat.AssemblyLinearVelocity.Y, move.Z)
+	end
+end)
+
+-- ========== AUTO SLOT 1 + AUTO M1 ==========
+local SLOT1_NAME = "" -- name of the tool in slot 1, e.g. "Combat"
+local slotOn, clickOn = false, false
+local cps, nextClick = 8, 0
+
+local slotBtn = text("TextButton", miscPage, "Slot 1: OFF", UDim2.new(0.5, -3, 0, 28), UDim2.fromOffset(0, 134), RED)
+local clickBtn = text("TextButton", miscPage, "M1: OFF", UDim2.new(0.5, -3, 0, 28), UDim2.new(0.5, 3, 0, 134), RED)
+makeSlider(miscPage, 166, "Clicks per second", 1, 20, cps, function(v) cps = v end)
+
+local function setButton(button, name, on)
+	button.Text = name .. (on and ": ON" or ": OFF")
+	button.BackgroundColor3 = on and GREEN or RED
+end
+
+connect(slotBtn.Activated, function()
+	slotOn = not slotOn
+	setButton(slotBtn, "Slot 1", slotOn)
+end)
+
+connect(clickBtn.Activated, function()
+	clickOn = not clickOn
+	setButton(clickBtn, "M1", clickOn)
+end)
+
+connect(RunService.Heartbeat, function()
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if not hum or hum.Health <= 0 or not backpack then return end
+
+	-- not during Gift Farm, which picks the Melee tool itself
+	if slotOn and not holidayOn then
+		if SLOT1_NAME == "" and not char:FindFirstChildOfClass("Tool") then
+			local first = backpack:FindFirstChildOfClass("Tool")
+			if first then SLOT1_NAME = first.Name end -- remembers it
+		end
+		local tool = backpack:FindFirstChild(SLOT1_NAME)
+		if tool then hum:EquipTool(tool) end
+	end
+
+	-- auto M1
+	if clickOn and os.clock() >= nextClick then
+		nextClick = os.clock() + 1 / cps
+		local tool = char:FindFirstChildOfClass("Tool")
+		if tool then tool:Activate() end
+	end
+end)
+
+-- ========== SETTINGS: COLORS ==========
+local PALETTE = {
+	Color3.fromRGB(90, 80, 200), Color3.fromRGB(40, 130, 230), Color3.fromRGB(0, 190, 200),
+	Color3.fromRGB(255, 170, 40), Color3.fromRGB(230, 80, 170), Color3.new(1, 1, 1),
+}
+
+local function colorRow(y, title, count, onPick)
+	text("TextLabel", settingsPage, title, UDim2.new(1, 0, 0, 18), UDim2.fromOffset(0, y))
+	for i = 1, count do
+		local swatch = text("TextButton", settingsPage, "", UDim2.fromOffset(30, 26), UDim2.fromOffset((i - 1) * 44 + 6, y + 24), PALETTE[i])
+		swatch:SetAttribute("Swatch", true)
+		connect(swatch.Activated, function() onPick(PALETTE[i]) end)
+	end
+end
+
+-- fruit names use their rarity color, so there is no color row for them
+colorRow(0, "Player names", 6, function(c) playerColor = c end)
+colorRow(62, "Menu color", 5, function(c) -- no white: the text is white
+	for _, obj in ipairs(gui:GetDescendants()) do
+		if obj:IsA("GuiObject") and not obj:GetAttribute("Swatch") and obj.BackgroundColor3 == PURPLE then
+			obj.BackgroundColor3 = c
+		end
+	end
+	PURPLE = c
+end)
+
+-- ========== BUTTONS ==========
+local frameScale = make("UIScale", frame, {Scale = 0.5})
+local isOpen = true
+tween(frameScale, 0.35, {Scale = 1}, Enum.EasingStyle.Back)
+
+local function setVisible(v)
+	isOpen = v
+	showBtn.Visible = not v
+	if v then
+		frame.Visible = true
+		tween(frameScale, 0.3, {Scale = 1}, Enum.EasingStyle.Back)
+	else
+		tween(frameScale, 0.2, {Scale = 0})
+		task.delay(0.2, function()
+			if not isOpen then frame.Visible = false end
+		end)
+	end
+end
+
+local function cleanup()
+	for p in pairs(tags) do removeTag(p) end
+	fruitNames, boatOn = false, false
+	clearFruitTags()
+	releaseBoat()
+	setSpectate(nil)
+	setFarm(false)
+	for _, c in ipairs(connections) do c:Disconnect() end
+end
+gui.Destroying:Connect(cleanup)
+
+local function toggle(kind)
+	local chest, fruit = chestOn, fruitOn
+	if kind == "chest" then chest = not chest else fruit = not fruit end
+	chestOn, fruitOn, holidayOn = chest, fruit, false
+	setFarm(chest or fruit)
+end
+connect(farmBtn.Activated, function() toggle("chest") end)
+connect(fruitBtn.Activated, function() toggle("fruit") end)
+connect(holidayBtn.Activated, function()
+	local on = not holidayOn
+	setFarm(false) -- stop the other farms
+	if on then
+		holidayOn = true
+		setFarm(true)
+	end
+end)
+connect(hideBtn.Activated, function() setVisible(false) end)
+connect(showBtn.Activated, function() setVisible(true) end)
+connect(closeBtn.Activated, function() gui:Destroy() end)
+connect(UserInputService.InputBegan, function(input, processed)
+	if not processed and input.KeyCode == OPEN_KEY then setVisible(not isOpen) end
+end)
+
+-- drag window
+local dragging, dragStart, startPos
+connect(frame.InputBegan, function(input)
+	if input.Position.Y - frame.AbsolutePosition.Y > 36 then return end -- drag only by the title bar
+	if isPress(input) then
+		dragging, dragStart, startPos = true, input.Position, frame.Position
+	end
+end)
+connect(UserInputService.InputChanged, function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local d = input.Position - dragStart
+		frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+	end
+end)
+connect(UserInputService.InputEnded, function(input)
+	if isPress(input) then dragging = false end
+end)
