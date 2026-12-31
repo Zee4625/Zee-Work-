@@ -112,6 +112,7 @@ title.Parent = frame
 
 local hideBtn = button(frame, "–", UDim2.fromOffset(28, 24), UDim2.new(1, -68, 0, 6), Color3.fromRGB(70, 70, 85))
 local closeBtn = button(frame, "X", UDim2.fromOffset(28, 24), UDim2.new(1, -36, 0, 6), Color3.fromRGB(200, 60, 60))
+
 -- ========== STYLE: background, sidebar, pages ==========
 frame.BackgroundColor3 = Color3.fromRGB(16, 17, 28)
 
@@ -134,7 +135,7 @@ local function showPage(name)
 	end
 end
 
-for i, name in ipairs({"Visuals", "Player", "Style"}) do
+for i, name in ipairs({"Visuals", "Player", "Style", "Go"}) do
 	local p = Instance.new("Frame")
 	p.Size = UDim2.fromOffset(240, 294)
 	p.Position = UDim2.fromOffset(110, 0)
@@ -187,6 +188,7 @@ end
 colorRow("Items", 162)
 colorRow("Mobs", 192)
 rainbowBtn = button(page, "Rainbow: OFF", UDim2.new(1, -24, 0, 34), UDim2.fromOffset(12, 228), Color3.fromRGB(90, 80, 200))
+
 -- ========== SPEED + STAMINA ==========
 page = pages.Player
 local SPRINT_KEY = Enum.KeyCode.LeftShift
@@ -349,6 +351,142 @@ connect(idBox.FocusLost, function()
 	background.Image = id and ("rbxthumb://type=Asset&id=" .. id .. "&w=420&h=420") or ""
 end)
 
+-- ========== GO TO OBJECT ==========
+local FLY_SPEED = 25 -- default, change it in the Go tab
+local SAFE_HEIGHT = 3 -- how far above the safe spot you stop
+local flight
+
+local function stopFlight()
+	if not flight then return end
+	flight.gyro:Destroy()
+	flight.mover:Destroy()
+	flight.hum.PlatformStand = false
+	flight.root.AssemblyLinearVelocity = Vector3.zero
+	for part in pairs(flight.collided) do -- collisions back on
+		part.CanCollide = true
+	end
+	flight = nil
+end
+
+local function flyTo(target, height)
+	stopFlight()
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local hum = character and character:FindFirstChildOfClass("Humanoid")
+	if not (root and hum and hum.Health > 0 and target.Parent) then return end
+
+	local gyro = Instance.new("BodyGyro")
+	gyro.MaxTorque = Vector3.new(1, 1, 1) * 1e6
+	gyro.P = 10000
+	gyro.D = 500
+	gyro.CFrame = root.CFrame
+	gyro.Parent = root
+
+	local mover = Instance.new("BodyVelocity")
+	mover.MaxForce = Vector3.new(1, 1, 1) * 1e6
+	mover.Velocity = Vector3.zero
+	mover.Parent = root
+
+	hum.PlatformStand = true
+	flight = {
+		target = target, height = height or 3, character = character,
+		root = root, hum = hum, gyro = gyro, mover = mover, collided = {},
+	}
+end
+
+-- noclip while flying (Stepped runs before physics)
+connect(RunService.Stepped, function()
+	if not flight then return end
+	for _, part in ipairs(flight.character:GetDescendants()) do
+		if part:IsA("BasePart") and part.CanCollide then
+			flight.collided[part] = true
+			part.CanCollide = false
+		end
+	end
+end)
+
+connect(RunService.Heartbeat, function()
+	if not flight then return end
+	local target, root = flight.target, flight.root
+	if not target.Parent or not root.Parent or flight.hum.Health <= 0 then
+		return stopFlight()
+	end
+
+	local goal = target:GetPivot().Position + Vector3.new(0, flight.height, 0)
+	local offset = goal - root.Position
+	if offset.Magnitude < 4 then return stopFlight() end
+
+	flight.mover.Velocity = offset.Unit * math.min(FLY_SPEED, offset.Magnitude * 4)
+	local look = Vector3.new(goal.X, root.Position.Y, goal.Z)
+	if (look - root.Position).Magnitude > 1 then
+		flight.gyro.CFrame = CFrame.lookAt(root.Position, look)
+	end
+end)
+
+page = pages.Go
+stepper("Fly speed", 46, 5,
+	function() return FLY_SPEED end,
+	function(v)
+		if v then FLY_SPEED = math.clamp(v, 1, 500) end
+	end
+)
+
+local targetList = Instance.new("ScrollingFrame")
+targetList.Size = UDim2.new(1, -24, 0, 160)
+targetList.Position = UDim2.fromOffset(12, 80)
+targetList.BackgroundTransparency = 1
+targetList.ScrollBarThickness = 4
+targetList.CanvasSize = UDim2.new()
+targetList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+targetList.Parent = page
+Instance.new("UIListLayout", targetList).Padding = UDim.new(0, 4)
+
+local stopBtn = button(page, "Stop", UDim2.new(0.5, -16, 0, 34), UDim2.fromOffset(12, 248), RED)
+local backBtn = button(page, "Back", UDim2.new(0.5, -16, 0, 34), UDim2.new(0.5, 4, 0, 248), GREEN)
+connect(stopBtn.Activated, stopFlight)
+connect(backBtn.Activated, function()
+	local elevator = workspace:FindFirstChild("Elevator")
+	local safe = elevator and elevator:FindFirstChild("AntiGoThroughGlitchPart_Test")
+	if not safe then
+		notify("Safe spot not found")
+		return
+	end
+	flyTo(safe, safe.Size.Y / 2 + SAFE_HEIGHT)
+end)
+gui.Destroying:Connect(stopFlight)
+
+local rows = {}
+task.spawn(function()
+	while alive do
+		for object, row in pairs(rows) do
+			if not object.Parent then
+				row:Destroy()
+				rows[object] = nil
+			end
+		end
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		for kind, group in pairs(groups) do
+			local folder = workspace:FindFirstChild(group.folder)
+			for _, object in ipairs(folder and folder:GetChildren() or {}) do
+				if object:IsA("Model") then
+					local row = rows[object]
+					if not row then
+						row = button(targetList, "", UDim2.new(1, -8, 0, 28), UDim2.new(), Color3.fromRGB(45, 45, 58))
+						row.TextSize = 12
+						row.TextTruncate = Enum.TextTruncate.AtEnd
+						row.Activated:Connect(function() flyTo(object) end)
+						rows[object] = row
+					end
+					local distance = root and math.floor((object:GetPivot().Position - root.Position).Magnitude)
+					row.Text = "[" .. kind .. "] " .. object.Name .. (distance and (" - " .. distance) or "")
+				end
+			end
+		end
+		task.wait(1)
+	end
+end)
+
 page = frame
 label("Made by Zee Works", UDim2.fromOffset(110, 18), UDim2.fromOffset(2, 270))
 
@@ -371,6 +509,7 @@ end)
 
 local function cleanup()
 	alive = false
+	stopFlight()
 	if applied and humanoid then humanoid.WalkSpeed = baseSpeed end
 	RunService:UnbindFromRenderStep(mouseBind)
 	for _, group in pairs(groups) do clear(group) end
