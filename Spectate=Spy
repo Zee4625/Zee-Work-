@@ -1,0 +1,319 @@
+-- SPECTATE PANEL: one standalone file (LocalScript or executor), nothing else needed
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+
+local me = Players.LocalPlayer
+
+local fps, frames, lastTick = 0, 0, os.clock()
+
+local env = (getgenv and getgenv()) or _G
+if env.SpectateCleanup then pcall(env.SpectateCleanup) end
+local parent = (gethui and gethui()) or me:WaitForChild("PlayerGui")
+local old = parent:FindFirstChild("SpectateGUI")
+if old then old:Destroy() end
+
+local FILE, saved = "Spectate_Targets.json", {}
+pcall(function()
+	if isfile(FILE) then saved = HttpService:JSONDecode(readfile(FILE)) end
+end)
+local function save()
+	pcall(function() writefile(FILE, HttpService:JSONEncode(saved)) end)
+end
+
+local BG, CARD, ROW = Color3.fromRGB(14, 15, 24), Color3.fromRGB(24, 26, 40), Color3.fromRGB(34, 36, 54)
+local ACCENT, GREEN, RED = Color3.fromRGB(105, 92, 240), Color3.fromRGB(45, 180, 110), Color3.fromRGB(220, 70, 85)
+local WHITE, MUTED = Color3.new(1, 1, 1), Color3.fromRGB(150, 153, 180)
+local connections = {}
+local function connect(s, fn) table.insert(connections, s:Connect(fn)) end
+local function tween(o, t, props, style)
+	TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad), props):Play()
+end
+local function make(class, p, props)
+	local o = Instance.new(class)
+	if o:IsA("GuiBase2d") then o.AutoLocalize = false end
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = p
+	return o
+end
+local function round(o, r) make("UICorner", o, {CornerRadius = UDim.new(0, r or 8)}) return o end
+local function box(p, x, y, w, h, color)
+	return round(make("Frame", p, {Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), BackgroundColor3 = color, BorderSizePixel = 0}))
+end
+local function label(p, str, x, y, w, h, size, color)
+	return make("TextLabel", p, {Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), Text = str, BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBold, TextSize = size or 12, TextColor3 = color or WHITE, TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd})
+end
+local function button(p, str, x, y, w, h, color)
+	local b = round(make("TextButton", p, {Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), Text = str,
+		BackgroundColor3 = color, BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = WHITE}))
+	local s = make("UIScale", b, {})
+	b.MouseEnter:Connect(function() tween(s, 0.12, {Scale = 1.03}) end)
+	b.MouseLeave:Connect(function() tween(s, 0.12, {Scale = 1}) end)
+	b.MouseButton1Down:Connect(function() tween(s, 0.07, {Scale = 0.95}) end)
+	b.MouseButton1Up:Connect(function() tween(s, 0.12, {Scale = 1}) end)
+	return b
+end
+local function thumb(p, x, y, size)
+	return round(make("ImageLabel", p, {Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(size, size), BackgroundColor3 = CARD, BorderSizePixel = 0}), size)
+end
+local function face(id) return "rbxthumb://type=AvatarHeadShot&id=" .. id .. "&w=150&h=150" end
+
+local gui = make("ScreenGui", parent, {Name = "SpectateGUI", ResetOnSpawn = false, DisplayOrder = 999})
+local frame = round(make("Frame", gui, {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(540, 370), BackgroundColor3 = BG, Active = true}), 14)
+local stroke = make("UIStroke", frame, {Thickness = 2, Color = WHITE})
+local gradient = make("UIGradient", stroke, {Color = ColorSequence.new(ACCENT, Color3.fromRGB(0, 210, 255))})
+local scale = make("UIScale", frame, {Scale = 0})
+
+label(frame, "SPECTATE", 16, 8, 120, 28, 16)
+local mine = label(frame, "", 140, 8, 230, 28, 11, MUTED)
+local hideBtn = button(frame, "–", 470, 10, 26, 24, ROW)
+local closeBtn = button(frame, "X", 502, 10, 26, 24, RED)
+
+local allTab = button(frame, "Players", 12, 44, 100, 26, ACCENT)
+local savedTab = button(frame, "Saved", 118, 44, 100, 26, ROW)
+local search = round(make("TextBox", frame, {Position = UDim2.fromOffset(12, 76), Size = UDim2.fromOffset(206, 26), BackgroundColor3 = CARD,
+	BorderSizePixel = 0, Text = "", PlaceholderText = "Search...", ClearTextOnFocus = false, Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = WHITE}))
+local list = make("ScrollingFrame", frame, {Position = UDim2.fromOffset(12, 108), Size = UDim2.fromOffset(206, 250),
+	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y})
+make("UIListLayout", list, {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.Name})
+
+local card = box(frame, 228, 44, 300, 274, CARD)
+local avatar = thumb(card, 12, 12, 56)
+local nameL = label(card, "Pick a player", 78, 16, 212, 22, 15)
+local userL = label(card, "", 78, 40, 212, 18, 11, MUTED)
+local healthBack = box(card, 12, 76, 276, 6, ROW)
+local health = box(healthBack, 0, 0, 0, 6, GREEN)
+local stats = {}
+for i, title in ipairs({"ACCOUNT AGE", "TIME HERE", "SPEED", "TOOL", "TEAM", "DISTANCE", "HEALTH", "USER ID"}) do
+	local tile = box(card, 12 + ((i - 1) % 2) * 141, 90 + math.floor((i - 1) / 2) * 45, 135, 40, ROW)
+	label(tile, title, 8, 3, 120, 14, 9, MUTED)
+	stats[i] = label(tile, "-", 8, 18, 120, 18, 12)
+end
+local watchBtn = button(frame, "Watch", 228, 326, 96, 32, ACCENT)
+local markBtn = button(frame, "Mark", 330, 326, 96, 32, RED)
+local saveBtn = button(frame, "Save", 432, 326, 96, 32, GREEN)
+
+local toast = button(gui, "", 0, 0, 320, 36, ACCENT)
+toast.Position, toast.Visible = UDim2.new(0.5, -160, 0, 60), false
+local toastId = 0
+local function notify(msg, color)
+	toastId = toastId + 1
+	local id = toastId
+	toast.Text, toast.BackgroundColor3, toast.Visible = msg, color, true
+	task.delay(4, function() if id == toastId then toast.Visible = false end end)
+end
+
+local firstSeen, joined, marks = {}, {}, {}
+for _, p in ipairs(Players:GetPlayers()) do firstSeen[p] = os.clock() end
+local selected, watching, showSaved = nil, nil, false
+
+local function selectedPlayer() return selected and Players:GetPlayerByUserId(selected) end
+
+local function updateInfo()
+	local p = selectedPlayer()
+	local key = tostring(selected)
+	saveBtn.Text = (selected and saved[key]) and "Unsave" or "Save"
+	markBtn.Text = (selected and marks[selected] ~= nil) and "Unmark" or "Mark"
+	watchBtn.Text = (selected and watching == selected) and "Stop" or "Watch"
+	avatar.Image = selected and face(selected) or ""
+	nameL.Text = p and p.DisplayName or (selected and saved[key]) or "Pick a player"
+	userL.Text = p and ("@" .. p.Name) or (selected and "not in this server") or ""
+	for _, s in ipairs(stats) do s.Text = "-" end
+	health.Size = UDim2.fromOffset(0, 6)
+	if selected then stats[8].Text = key end
+	if not p then return end
+	local char = p.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local mineRoot = me.Character and me.Character:FindFirstChild("HumanoidRootPart")
+	local t = math.floor(os.clock() - firstSeen[p])
+	stats[1].Text = p.AccountAge .. " days"
+	stats[2].Text = (joined[p] and "" or ">") .. string.format("%dm %02ds", math.floor(t / 60), t % 60)
+	stats[3].Text = root and (math.floor(root.AssemblyLinearVelocity.Magnitude) .. " studs/s") or "not loaded"
+	local tool = char and char:FindFirstChildOfClass("Tool")
+	stats[4].Text = tool and tool.Name or "none"
+	stats[5].Text = p.Team and p.Team.Name or "none"
+	stats[6].Text = (root and mineRoot) and (math.floor((root.Position - mineRoot.Position).Magnitude) .. " studs") or "not loaded"
+	stats[7].Text = hum and (math.floor(hum.Health) .. " / " .. math.floor(hum.MaxHealth)) or "respawning"
+	if hum and hum.MaxHealth > 0 then health.Size = UDim2.fromOffset(276 * math.clamp(hum.Health / hum.MaxHealth, 0, 1), 6) end
+end
+
+local refresh
+refresh = function()
+	for _, c in ipairs(list:GetChildren()) do
+		if c:IsA("TextButton") then c:Destroy() end
+	end
+	local entries = {}
+	if showSaved then
+		for id, name in pairs(saved) do
+			table.insert(entries, {id = tonumber(id), name = name})
+		end
+	else
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= me then table.insert(entries, {id = p.UserId, name = p.DisplayName}) end
+		end
+	end
+	for _, e in ipairs(entries) do
+		if e.name:lower():find(search.Text:lower(), 1, true) then
+			local b = button(list, "", 0, 0, 198, 36, e.id == selected and ACCENT or ROW)
+			b.Name = e.name .. e.id
+			thumb(b, 5, 4, 28).Image = face(e.id)
+			label(b, e.name, 40, 0, 136, 36)
+			if saved[tostring(e.id)] then
+				box(b, 182, 14, 8, 8, Players:GetPlayerByUserId(e.id) and GREEN or MUTED)
+			end
+			b.Activated:Connect(function()
+				selected = e.id
+				refresh()
+				updateInfo()
+			end)
+		end
+	end
+end
+connect(search:GetPropertyChangedSignal("Text"), refresh)
+local function setTab(v)
+	showSaved = v
+	allTab.BackgroundColor3, savedTab.BackgroundColor3 = v and ROW or ACCENT, v and ACCENT or ROW
+	refresh()
+end
+allTab.Activated:Connect(function() setTab(false) end)
+savedTab.Activated:Connect(function() setTab(true) end)
+
+local function backToMe()
+	watching = nil
+	local hum = me.Character and me.Character:FindFirstChildOfClass("Humanoid")
+	if hum then workspace.CurrentCamera.CameraSubject = hum end
+end
+watchBtn.Activated:Connect(function()
+	if watching == selected then backToMe()
+	elseif selectedPlayer() then watching = selected end
+	updateInfo()
+end)
+saveBtn.Activated:Connect(function()
+	if not selected then return end
+	local key, p = tostring(selected), selectedPlayer()
+	if saved[key] then saved[key] = nil elseif p then saved[key] = p.Name end
+	save()
+	refresh()
+	updateInfo()
+end)
+
+local function updateMarks()
+	for id, h in pairs(marks) do
+		local p = Players:GetPlayerByUserId(id)
+		local char = p and p.Character
+		if h and (not h.Parent or h.Adornee ~= char) then h:Destroy() h = false end
+		if not h and char then
+			h = make("Highlight", workspace.CurrentCamera, {Adornee = char, FillColor = RED, OutlineColor = RED,
+				FillTransparency = 0.45, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop})
+		end
+		marks[id] = h
+	end
+end
+markBtn.Activated:Connect(function()
+	if not selected then return end
+	if marks[selected] ~= nil then
+		if marks[selected] then marks[selected]:Destroy() end
+		marks[selected] = nil
+	elseif selectedPlayer() then
+		marks[selected] = false
+		updateMarks()
+	end
+	updateInfo()
+end)
+
+connect(Players.PlayerAdded, function(p)
+	firstSeen[p], joined[p] = os.clock(), true
+	local target = saved[tostring(p.UserId)]
+	notify((target and "TARGET joined: " or "Joined: ") .. p.DisplayName, target and GREEN or ACCENT)
+	refresh()
+end)
+connect(Players.PlayerRemoving, function(p)
+	notify((saved[tostring(p.UserId)] and "TARGET left: " or "Left: ") .. p.DisplayName, RED)
+	if watching == p.UserId then backToMe() end
+	firstSeen[p], joined[p] = nil, nil
+	task.defer(function() refresh() updateInfo() end)
+end)
+
+connect(RunService.RenderStepped, function()
+	frames = frames + 1
+	local p = watching and Players:GetPlayerByUserId(watching)
+	local hum = p and p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+	local camera = workspace.CurrentCamera
+	if hum and camera.CameraSubject ~= hum then camera.CameraSubject = hum end
+end)
+
+connect(RunService.Heartbeat, function()
+	gradient.Rotation = (os.clock() * 45) % 360
+	local passed = os.clock() - lastTick
+	if passed < 0.5 then return end
+	fps = math.floor(frames / passed)
+	frames, lastTick = 0, os.clock()
+	mine.Text = "My FPS " .. fps .. "  •  ping " .. math.floor(me:GetNetworkPing() * 2000) .. " ms"
+	updateMarks()
+	updateInfo()
+end)
+
+-- free mouse + show / hide
+local open, closed, oldIcon, oldBehavior = false, false, nil, nil
+local modal = make("TextButton", gui, {Size = UDim2.new(), BackgroundTransparency = 1, Text = "", Modal = true})
+local showBtn = button(gui, "Spectate [RShift]", 12, 0, 130, 34, ACCENT)
+showBtn.Position = UDim2.new(0, 12, 0.5, 0)
+local function setVisible(v)
+	if v == open then return end
+	open, modal.Visible, showBtn.Visible = v, v, not v
+	if v then
+		frame.Visible = true
+		oldIcon, oldBehavior = UIS.MouseIconEnabled, UIS.MouseBehavior
+		RunService:BindToRenderStep("SpectateMouse", Enum.RenderPriority.Last.Value + 1, function()
+			UIS.MouseIconEnabled, UIS.MouseBehavior = true, Enum.MouseBehavior.Default
+		end)
+	else
+		RunService:UnbindFromRenderStep("SpectateMouse")
+		UIS.MouseIconEnabled, UIS.MouseBehavior = oldIcon, oldBehavior
+	end
+	tween(scale, 0.3, {Scale = v and 1 or 0}, Enum.EasingStyle.Back)
+	if not v then task.delay(0.3, function() if not open then frame.Visible = false end end) end
+end
+local function cleanup()
+	if closed then return end
+	closed = true
+	setVisible(false)
+	backToMe()
+	for _, h in pairs(marks) do if h then h:Destroy() end end
+	for _, c in ipairs(connections) do c:Disconnect() end
+	gui:Destroy()
+end
+env.SpectateCleanup = cleanup
+closeBtn.Activated:Connect(cleanup)
+hideBtn.Activated:Connect(function() setVisible(false) end)
+showBtn.Activated:Connect(function() setVisible(true) end)
+connect(UIS.InputBegan, function(input)
+	-- works with Shift Lock too; ignored while typing
+	if input.KeyCode == Enum.KeyCode.RightShift and not UIS:GetFocusedTextBox() then setVisible(not open) end
+end)
+
+local dragStart, startPos
+connect(frame.InputBegan, function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 and i.Position.Y - frame.AbsolutePosition.Y <= 40 then
+		dragStart, startPos = i.Position, frame.Position
+	end
+end)
+connect(UIS.InputChanged, function(i)
+	if dragStart and i.UserInputType == Enum.UserInputType.MouseMovement then
+		local d = i.Position - dragStart
+		frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+	end
+end)
+connect(UIS.InputEnded, function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 then dragStart = nil end
+end)
+
+refresh()
+updateInfo()
+setVisible(true)
