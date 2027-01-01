@@ -427,6 +427,7 @@ end
 -- ========== FLY ==========
 local farming, target, startedAt, nextSearch = false, nil, 0, 0
 local gyro, velocity
+local escapeY -- inaltimea la care fuge Safe Mode (nil = inactiv)
 local changed = {}
 local follow -- player we are flying to
 local rows = {}
@@ -476,6 +477,31 @@ local function removeMovers()
 	if hum then hum.PlatformStand = false end
 end
 
+-- reface zborul daca cineva sau ceva il intrerupe (fara reset)
+local function ensureMovers(root, hum)
+	if not gyro or gyro.Parent ~= root or not velocity or velocity.Parent ~= root then
+		if gyro then gyro:Destroy() end
+		if velocity then velocity:Destroy() end
+		gyro = make("BodyGyro", root, {P = 1e4, CFrame = root.CFrame})
+		velocity = make("BodyVelocity", root, {Velocity = Vector3.zero})
+	end
+	-- in caz ca altceva le-a slabit
+	gyro.MaxTorque = Vector3.new(4e5, 4e5, 4e5)
+	velocity.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+	-- scoate alte forte care trag de personaj (knockback etc.)
+	for _, child in ipairs(root:GetChildren()) do
+		if child:IsA("BodyMover") and child ~= gyro and child ~= velocity then
+			child:Destroy()
+		end
+	end
+	-- asezat pe un scaun = blocat
+	if hum.SeatPart then
+		local weld = hum.SeatPart:FindFirstChild("SeatWeld")
+		if weld then weld:Destroy() end
+		hum.Sit = false
+	end
+end
+
 local function setFarm(on)
 	farming, target, follow = on, nil, nil
 	prioPoint, closeSince, closeTarget, nextPrioScan = nil, nil, nil, 0
@@ -494,7 +520,7 @@ local function setFarm(on)
 end
 
 connect(RunService.Stepped, function()
-	if not (farming or follow) or not player.Character then return end
+	if not (farming or follow or escapeY) or not player.Character then return end
 	for _, part in ipairs(player.Character:GetDescendants()) do
 		if part:IsA("BasePart") and part.CanCollide then
 			changed[part] = true
@@ -527,18 +553,25 @@ end
 
 connect(RunService.Heartbeat, function()
 	stroke.Color = Color3.fromHSV((os.clock() * 0.2) % 1, 0.8, 1)
-	if not (farming or follow) then return end
+	if not (farming or follow or escapeY) then return end
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local hum = character and character:FindFirstChildOfClass("Humanoid")
 	if not root or not hum or hum.Health <= 0 then target = nil return end
 
-	if not velocity or velocity.Parent ~= root then
-		removeMovers()
-		gyro = make("BodyGyro", root, {MaxTorque = Vector3.new(4e5, 4e5, 4e5), P = 1e4, CFrame = root.CFrame})
-		velocity = make("BodyVelocity", root, {MaxForce = Vector3.new(1e6, 1e6, 1e6), Velocity = Vector3.zero})
-	end
+	ensureMovers(root, hum)
 	hum.PlatformStand = not nearGift(root) -- stand up while hitting
+
+	-- Safe Mode are prioritate fata de orice farm
+	if escapeY then
+		hum.PlatformStand = true
+		local up = math.max(escapeY - root.Position.Y, 0)
+		velocity.Velocity = Vector3.new(0, 215, 0) -- viteza fixa, fara franare
+		root.AssemblyLinearVelocity = velocity.Velocity
+		status.Text = "Safe Mode | inca " .. math.floor(up) .. " studs"
+		startedAt, closeTarget = os.clock(), nil -- nu abandona tinta
+		return
+	end
 
 	local goalPos, goalName
 	if follow then
@@ -599,6 +632,8 @@ connect(RunService.Heartbeat, function()
 	local dist = offset.Magnitude
 	status.Text = goalName .. " | " .. math.floor(dist) .. " studs"
 	velocity.Velocity = dist > 1 and offset.Unit * math.min(FLY_SPEED, dist * 8) or Vector3.zero
+
+	root.AssemblyLinearVelocity = velocity.Velocity
 
 	local flat = Vector3.new(offset.X, 0, offset.Z)
 	if flat.Magnitude > 1 then
@@ -817,7 +852,7 @@ end)
 -- ========== MISC: BOAT SPEED ==========
 local boatOn, boatSpeed = false, 100
 local boatSeat, oldMaxSpeed
-local boatBtn = text("TextButton", miscPage, "Boat Speed: OFF", UDim2.new(1, 0, 0, 38), UDim2.fromOffset(0, 0), RED)
+local boatBtn = text("TextButton", miscPage, "Boat Speed: OFF", UDim2.new(0.5, -3, 0, 38), UDim2.fromOffset(0, 0), RED)
 makeSlider(miscPage, 48, "Boat speed", 20, 300, boatSpeed, function(v) boatSpeed = v end)
 local boatStatus = text("TextLabel", miscPage, "", UDim2.new(1, 0, 0, 36), UDim2.fromOffset(0, 96))
 boatStatus.TextWrapped = true
@@ -935,40 +970,56 @@ end)
 
 -- ========== SAFE MODE (cea mai mare prioritate) ==========
 do
-	local SAFE_HEIGHT = 1200 -- cat urca (studs)
-	local SAFE_WAIT = 2 -- secunde minime intre doua urcari
-	local safeOn, lastHum, lastHealth, nextEscape = false, nil, 0, 0
+	local SAFE_HEIGHT = 600 -- cat urca (studs)
+	local safeOn, lastHum, lastHealth = false, nil, 0
 
-	local safeBtn = text("TextButton", settingsPage, "Safe Mode: OFF",
-		UDim2.new(1, 0, 0, 38), UDim2.fromOffset(0, 130), RED)
+	local safeBtn = text("TextButton", miscPage, "Safe Mode: OFF",
+		UDim2.new(0.5, -3, 0, 38), UDim2.new(0.5, 3, 0, 0), RED)
+
+	local function stopEscape()
+		if not escapeY then return end
+		escapeY, nextPrioScan = nil, 0
+		if not (farming or follow) then
+			removeMovers()
+			status.Text = ""
+		end
+	end
 
 	connect(safeBtn.Activated, function()
 		safeOn = not safeOn
 		setButton(safeBtn, "Safe Mode", safeOn)
+		if not safeOn then stopEscape() end
 	end)
 
 	connect(RunService.Heartbeat, function()
 		local char = player.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		local root = char and char:FindFirstChild("HumanoidRootPart")
-		if not hum or not root then return end
+		if not hum or not root or hum.Health <= 0 then
+			stopEscape()
+			lastHum = nil
+			return
+		end
+		if hum ~= lastHum then stopEscape() end -- dupa respawn
 
 		local health = hum.Health
 		local damaged = hum == lastHum and health < lastHealth
 		lastHum, lastHealth = hum, health
-		if not (safeOn and damaged and health > 0 and os.clock() >= nextEscape) then return end
-		nextEscape = os.clock() + SAFE_WAIT
 
-		-- te ridica de pe scaun, ca sa nu iei barca dupa tine
-		if hum.SeatPart then
-			local weld = hum.SeatPart:FindFirstChild("SeatWeld")
-			if weld then weld:Destroy() end
-			hum.Sit = false
+		if escapeY then
+			-- a urcat tot: reia ce facea inainte
+			if root.Position.Y >= escapeY then
+				stopEscape()
+			end
+		elseif safeOn and damaged then
+			-- te ridica de pe scaun, ca sa nu iei barca dupa tine
+			if hum.SeatPart then
+				local weld = hum.SeatPart:FindFirstChild("SeatWeld")
+				if weld then weld:Destroy() end
+				hum.Sit = false
+			end
+			escapeY = root.Position.Y + SAFE_HEIGHT
 		end
-
-		root.CFrame = root.CFrame + Vector3.new(0, SAFE_HEIGHT, 0)
-		root.AssemblyLinearVelocity = Vector3.zero
-		startedAt = os.clock() -- nu abandona tinta din cauza timpului
 	end)
 end
 
