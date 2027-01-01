@@ -933,6 +933,45 @@ colorRow(62, "Menu color", 5, function(c) -- no white: the text is white
 	PURPLE = c
 end)
 
+-- ========== SAFE MODE (cea mai mare prioritate) ==========
+do
+	local SAFE_HEIGHT = 1200 -- cat urca (studs)
+	local SAFE_WAIT = 2 -- secunde minime intre doua urcari
+	local safeOn, lastHum, lastHealth, nextEscape = false, nil, 0, 0
+
+	local safeBtn = text("TextButton", settingsPage, "Safe Mode: OFF",
+		UDim2.new(1, 0, 0, 38), UDim2.fromOffset(0, 130), RED)
+
+	connect(safeBtn.Activated, function()
+		safeOn = not safeOn
+		setButton(safeBtn, "Safe Mode", safeOn)
+	end)
+
+	connect(RunService.Heartbeat, function()
+		local char = player.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if not hum or not root then return end
+
+		local health = hum.Health
+		local damaged = hum == lastHum and health < lastHealth
+		lastHum, lastHealth = hum, health
+		if not (safeOn and damaged and health > 0 and os.clock() >= nextEscape) then return end
+		nextEscape = os.clock() + SAFE_WAIT
+
+		-- te ridica de pe scaun, ca sa nu iei barca dupa tine
+		if hum.SeatPart then
+			local weld = hum.SeatPart:FindFirstChild("SeatWeld")
+			if weld then weld:Destroy() end
+			hum.Sit = false
+		end
+
+		root.CFrame = root.CFrame + Vector3.new(0, SAFE_HEIGHT, 0)
+		root.AssemblyLinearVelocity = Vector3.zero
+		startedAt = os.clock() -- nu abandona tinta din cauza timpului
+	end)
+end
+
 -- ========== BUTTONS ==========
 local frameScale = make("UIScale", frame, {Scale = 0.5})
 local isOpen = true
