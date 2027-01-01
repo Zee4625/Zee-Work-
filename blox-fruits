@@ -75,12 +75,13 @@ local showBtn = text("TextButton", gui, "Show [Q]", UDim2.fromOffset(90, 34), UD
 showBtn.Visible = false
 
 -- ========== TABS ==========
-local playersTab = text("TextButton", frame, "Players", UDim2.fromOffset(80, 32), UDim2.fromOffset(10, 44), PURPLE)
-local farmTab = text("TextButton", frame, "Farm", UDim2.fromOffset(80, 32), UDim2.fromOffset(10, 82), GRAY)
-local miscTab = text("TextButton", frame, "Misc", UDim2.fromOffset(80, 32), UDim2.fromOffset(10, 120), GRAY)
-local settingsTab = text("TextButton", frame, "Settings", UDim2.fromOffset(80, 32), UDim2.fromOffset(10, 158), GRAY)
-local holidayTab = text("TextButton", frame, "Holiday", UDim2.fromOffset(80, 32), UDim2.fromOffset(10, 196), GRAY)
-local rarityTab = text("TextButton", frame, "Rarity", UDim2.fromOffset(80, 32), UDim2.fromOffset(10, 234), GRAY)
+local playersTab = text("TextButton", frame, "Players", UDim2.fromOffset(80, 28), UDim2.fromOffset(10, 44), PURPLE)
+local farmTab = text("TextButton", frame, "Farm", UDim2.fromOffset(80, 28), UDim2.fromOffset(10, 76), GRAY)
+local pvpTab = text("TextButton", frame, "PvP", UDim2.fromOffset(80, 28), UDim2.fromOffset(10, 108), GRAY)
+local miscTab = text("TextButton", frame, "Misc", UDim2.fromOffset(80, 28), UDim2.fromOffset(10, 140), GRAY)
+local settingsTab = text("TextButton", frame, "Settings", UDim2.fromOffset(80, 28), UDim2.fromOffset(10, 172), GRAY)
+local holidayTab = text("TextButton", frame, "Holiday", UDim2.fromOffset(80, 28), UDim2.fromOffset(10, 204), GRAY)
+local rarityTab = text("TextButton", frame, "Rarity", UDim2.fromOffset(80, 28), UDim2.fromOffset(10, 236), GRAY)
 
 local function makePage()
 	return make("Frame", frame, {
@@ -92,8 +93,9 @@ local playersPage, farmPage = makePage(), makePage()
 make("Frame", frame, {Size = UDim2.new(0, 1, 1, -52), Position = UDim2.fromOffset(95, 44), BackgroundColor3 = GRAY, BorderSizePixel = 0})
 
 local miscPage, settingsPage, holidayPage, rarityPage = makePage(), makePage(), makePage(), makePage()
+local pvpPage = makePage()
 local tabs = {[playersTab] = playersPage, [farmTab] = farmPage, [miscTab] = miscPage,
-	[settingsTab] = settingsPage, [holidayTab] = holidayPage, [rarityTab] = rarityPage}
+	[settingsTab] = settingsPage, [pvpTab] = pvpPage, [holidayTab] = holidayPage, [rarityTab] = rarityPage}
 
 local function setTab(selected)
 	for button, page in pairs(tabs) do
@@ -431,6 +433,29 @@ local escapeY -- inaltimea la care fuge Safe Mode (nil = inactiv)
 local changed = {}
 local follow -- player we are flying to
 local rows = {}
+local pvpRows = {}
+local followLock, lastFollowPos = false, nil
+local GROUND_HEIGHT = 0 -- studs deasupra solului la Go/Follow (0 = zbor direct)
+
+-- punctul spre care zburam cand tinem o inaltime fata de sol
+local function atGroundHeight(from, goal)
+	local flat = (goal - from) * Vector3.new(1, 0, 1)
+	local base = flat.Magnitude > 30 and from + flat.Unit * 30 or goal
+	local ignore = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.Character then table.insert(ignore, p.Character) end
+	end
+	local folder = workspace:FindFirstChild("Characters")
+	if folder then table.insert(ignore, folder) end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignore
+	params.RespectCanCollide = true
+	local top = math.max(from.Y, goal.Y) + 5
+	local hit = workspace:Raycast(Vector3.new(base.X, top, base.Z), Vector3.new(0, -6000, 0), params)
+	local y = hit and hit.Position.Y + GROUND_HEIGHT or goal.Y
+	return Vector3.new(base.X, y, base.Z)
+end
 
 -- ========== EXPLORE (loads far areas of the map) ==========
 local STEP, MAX_RING = 300, 20
@@ -504,11 +529,12 @@ end
 
 local function setFarm(on)
 	farming, target, follow = on, nil, nil
+	followLock, lastFollowPos = false, nil
+	for _, row in pairs(pvpRows) do row.go.Text, row.button.Text = "Go", "Follow" end
 	prioPoint, closeSince, closeTarget, nextPrioScan = nil, nil, nil, 0
 	table.clear(prioSeen)
 	if not on then chestOn, fruitOn, holidayOn = false, false, false end
 	resetExplore()
-	for _, row in pairs(rows) do row.go.Text = "Go" end
 	if not on then removeMovers() end
 	farmBtn.Text = "Chest Farm: " .. (chestOn and "ON" or "OFF")
 	farmBtn.BackgroundColor3 = chestOn and GREEN or RED
@@ -566,23 +592,33 @@ connect(RunService.Heartbeat, function()
 	if escapeY then
 		hum.PlatformStand = true
 		local up = math.max(escapeY - root.Position.Y, 0)
-		velocity.Velocity = Vector3.new(0, 215, 0) -- viteza fixa, fara franare
+		velocity.Velocity = Vector3.new(0, up > 0 and 215 or 0, 0) -- urca, apoi sta sus
 		root.AssemblyLinearVelocity = velocity.Velocity
-		status.Text = "Safe Mode | inca " .. math.floor(up) .. " studs"
+		status.Text = "Safe Mode | HP " .. math.floor(hum.Health / hum.MaxHealth * 100) .. "% | " .. math.floor(up) .. " studs"
 		startedAt, closeTarget = os.clock(), nil -- nu abandona tinta
 		return
 	end
 
 	local goalPos, goalName
+	local extra = Vector3.zero -- viteza jucatorului urmarit
 	if follow then
 		local char = getChar(follow)
 		local part = char and char:FindFirstChild("HumanoidRootPart")
-		if not part then
+		if part then
+			lastFollowPos = part.Position
+			goalPos, goalName = part.Position, follow.DisplayName
+			if followLock then
+				goalPos = part.CFrame * Vector3.new(0, 0, 3) -- putin in spatele lui
+				extra = part.AssemblyLinearVelocity
+				goalName = "Follow: " .. goalName
+			end
+		elseif followLock and lastFollowPos then
+			goalPos, goalName = lastFollowPos, "Follow: searching..."
+		else
 			velocity.Velocity = Vector3.zero
 			status.Text = "Player not loaded"
 			return
 		end
-		goalPos, goalName = part.Position, follow.DisplayName
 	else
 		if target and (not target:IsDescendantOf(workspace) or not isWanted(target)) then
 			target = nil
@@ -628,10 +664,16 @@ connect(RunService.Heartbeat, function()
 		goalPos, goalName = target.Position + away * STAND_DISTANCE, "Gift" -- stay next to the gift
 	end
 
+	if follow and GROUND_HEIGHT > 0 then
+		goalPos = atGroundHeight(root.Position, goalPos)
+		extra *= Vector3.new(1, 0, 1)
+	end
+
 	local offset = goalPos - root.Position
 	local dist = offset.Magnitude
 	status.Text = goalName .. " | " .. math.floor(dist) .. " studs"
 	velocity.Velocity = dist > 1 and offset.Unit * math.min(FLY_SPEED, dist * 8) or Vector3.zero
+	velocity.Velocity += extra
 
 	root.AssemblyLinearVelocity = velocity.Velocity
 
@@ -658,7 +700,7 @@ connect(RunService.Heartbeat, function()
 	end
 
 	if follow then
-		if dist < 5 then
+		if not followLock and dist < 5 then
 			setFarm(false)
 			status.Text = "Arrived"
 		end
@@ -731,8 +773,10 @@ end
 local function refreshButtons()
 	allBtn.Text = "All names: " .. (showAll and "ON" or "OFF")
 	allBtn.BackgroundColor3 = showAll and GREEN or RED
-	for p, row in pairs(rows) do
-		row.tag.BackgroundColor3 = (showAll or shown[p]) and GREEN or GRAY
+	for _, list in ipairs({rows, pvpRows}) do
+		for p, row in pairs(list) do
+			row.tag.BackgroundColor3 = (showAll or shown[p]) and GREEN or GRAY
+		end
 	end
 end
 
@@ -757,8 +801,10 @@ end)
 
 local function setSpectate(who)
 	spectating = who
-	for p, row in pairs(rows) do
-		row.view.Text = p == who and "Stop" or "View"
+	for _, list in ipairs({rows, pvpRows}) do
+		for p, row in pairs(list) do
+			row.view.Text = p == who and "Stop" or "View"
+		end
 	end
 	if not who then
 		local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -766,36 +812,28 @@ local function setSpectate(who)
 	end
 end
 
+local function toggleName(who)
+	if showAll then -- turning one off while "all" is on keeps the others
+		showAll = false
+		for p in pairs(rows) do shown[p] = true end
+	end
+	shown[who] = not shown[who] or nil
+	refreshButtons()
+end
+
 local function addRow(who)
 	if who == player or rows[who] then return end
 	local row = make("Frame", list, {Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = Color3.fromRGB(35, 36, 54)})
-	local name = text("TextLabel", row, who.DisplayName, UDim2.new(1, -160, 1, 0), UDim2.fromOffset(6, 0))
+	local name = text("TextLabel", row, who.DisplayName, UDim2.new(1, -112, 1, 0), UDim2.fromOffset(6, 0))
 	name.TextXAlignment = Enum.TextXAlignment.Left
 	name.TextTruncate = Enum.TextTruncate.AtEnd
-	local tagBtn = text("TextButton", row, "Name", UDim2.fromOffset(50, 24), UDim2.new(1, -152, 0, 3), GRAY)
-	local view = text("TextButton", row, "View", UDim2.fromOffset(46, 24), UDim2.new(1, -98, 0, 3), PURPLE)
-	local go = text("TextButton", row, "Go", UDim2.fromOffset(44, 24), UDim2.new(1, -48, 0, 3), GREEN)
-	rows[who] = {frame = row, view = view, go = go, tag = tagBtn}
+	local tagBtn = text("TextButton", row, "Name", UDim2.fromOffset(50, 24), UDim2.new(1, -104, 0, 3), GRAY)
+	local view = text("TextButton", row, "View", UDim2.fromOffset(46, 24), UDim2.new(1, -50, 0, 3), PURPLE)
+	rows[who] = {frame = row, view = view, tag = tagBtn}
 	refreshButtons()
-	tagBtn.Activated:Connect(function()
-		if showAll then -- turning one off while "all" is on keeps the others
-			showAll = false
-			for p in pairs(rows) do shown[p] = true end
-		end
-		shown[who] = not shown[who] or nil
-		refreshButtons()
-	end)
+	tagBtn.Activated:Connect(function() toggleName(who) end)
 	view.Activated:Connect(function()
 		setSpectate(spectating ~= who and who or nil)
-	end)
-	go.Activated:Connect(function()
-		local stopping = follow == who
-		setSpectate(nil)
-		setFarm(false)
-		if not stopping then
-			follow = who
-			go.Text = "Stop"
-		end
 	end)
 end
 
@@ -813,6 +851,81 @@ connect(RunService.RenderStepped, function()
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then workspace.CurrentCamera.CameraSubject = hum end
 end)
+
+-- ========== PVP: PLAYERS + FOLLOW ==========
+local safeSub
+do
+	local function makeSub()
+		return make("Frame", pvpPage, {
+			Size = UDim2.new(1, 0, 0, 182), Position = UDim2.fromOffset(0, 30),
+			BackgroundTransparency = 1,
+		})
+	end
+	local playerSub = makeSub()
+	safeSub = makeSub()
+	safeSub.Visible = false
+	local playerBtn = text("TextButton", pvpPage, "Players", UDim2.new(0.5, -3, 0, 24), UDim2.fromOffset(0, 0), PURPLE)
+	local safeTabBtn = text("TextButton", pvpPage, "Safe Mode", UDim2.new(0.5, -3, 0, 24), UDim2.new(0.5, 3, 0, 0), GRAY)
+	local function showSub(safe)
+		playerSub.Visible, safeSub.Visible = not safe, safe
+		playerBtn.BackgroundColor3 = safe and GRAY or PURPLE
+		safeTabBtn.BackgroundColor3 = safe and PURPLE or GRAY
+	end
+	connect(playerBtn.Activated, function() showSub(false) end)
+	connect(safeTabBtn.Activated, function() showSub(true) end)
+
+	makeSlider(playerSub, 0, "Height from ground", 0, 500, GROUND_HEIGHT,
+		function(v) GROUND_HEIGHT = v end)
+
+	local pvpList = make("ScrollingFrame", playerSub, {
+		Size = UDim2.new(1, 0, 0, 136), Position = UDim2.fromOffset(0, 44),
+		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4,
+		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	})
+	make("UIListLayout", pvpList, {Padding = UDim.new(0, 4)})
+
+	local function addPvpRow(who)
+		if who == player or pvpRows[who] then return end
+		local row = make("Frame", pvpList, {Size = UDim2.new(1, -8, 0, 28), BackgroundColor3 = Color3.fromRGB(35, 36, 54)})
+		local name = text("TextLabel", row, who.DisplayName, UDim2.new(1, -184, 1, 0), UDim2.fromOffset(4, 0))
+		name.TextXAlignment = Enum.TextXAlignment.Left
+		name.TextTruncate = Enum.TextTruncate.AtEnd
+		local function small(str, width, x, color)
+			local b = text("TextButton", row, str, UDim2.fromOffset(width, 22), UDim2.new(1, x, 0, 3), color)
+			b.TextSize = 12
+			return b
+		end
+		local tagBtn = small("Name", 44, -180, GRAY)
+		local view = small("View", 40, -133, PURPLE)
+		local go = small("Go", 32, -90, GREEN)
+		local button = small("Follow", 52, -55, GREEN)
+		pvpRows[who] = {frame = row, tag = tagBtn, view = view, go = go, button = button}
+		refreshButtons()
+		tagBtn.Activated:Connect(function() toggleName(who) end)
+		view.Activated:Connect(function()
+			setSpectate(spectating ~= who and who or nil)
+		end)
+		local function start(lock, clicked)
+			local stopping = follow == who and followLock == lock
+			setSpectate(nil)
+			setFarm(false)
+			if not stopping then
+				follow, followLock = who, lock
+				clicked.Text = "Stop"
+			end
+		end
+		go.Activated:Connect(function() start(false, go) end)
+		button.Activated:Connect(function() start(true, button) end)
+	end
+
+	for _, who in ipairs(Players:GetPlayers()) do addPvpRow(who) end
+	connect(Players.PlayerAdded, addPvpRow)
+	connect(Players.PlayerRemoving, function(who)
+		if follow == who then setFarm(false) end
+		if spectating == who then setSpectate(nil) end
+		if pvpRows[who] then pvpRows[who].frame:Destroy() pvpRows[who] = nil end
+	end)
+end
 
 -- ========== FRUIT NAMES ==========
 local fruitNames, fruitTags, nextScan = false, {}, 0
@@ -852,7 +965,7 @@ end)
 -- ========== MISC: BOAT SPEED ==========
 local boatOn, boatSpeed = false, 100
 local boatSeat, oldMaxSpeed
-local boatBtn = text("TextButton", miscPage, "Boat Speed: OFF", UDim2.new(0.5, -3, 0, 38), UDim2.fromOffset(0, 0), RED)
+local boatBtn = text("TextButton", miscPage, "Boat Speed: OFF", UDim2.new(1, 0, 0, 38), UDim2.fromOffset(0, 0), RED)
 makeSlider(miscPage, 48, "Boat speed", 20, 300, boatSpeed, function(v) boatSpeed = v end)
 local boatStatus = text("TextLabel", miscPage, "", UDim2.new(1, 0, 0, 36), UDim2.fromOffset(0, 96))
 boatStatus.TextWrapped = true
@@ -970,11 +1083,16 @@ end)
 
 -- ========== SAFE MODE (cea mai mare prioritate) ==========
 do
-	local SAFE_HEIGHT = 600 -- cat urca (studs)
-	local safeOn, lastHum, lastHealth = false, nil, 0
+	local SAFE_HEIGHT = 800 -- cat urca (studs), valoarea de pornire
+	local SAFE_PERCENT = 50 -- porneste cand HP scade sub acest procent
+	makeSlider(safeSub, 0, "Safe Mode height", 100, 5000, SAFE_HEIGHT,
+		function(v) SAFE_HEIGHT = v end)
+	makeSlider(safeSub, 42, "Start below HP %", 1, 100, SAFE_PERCENT,
+		function(v) SAFE_PERCENT = v end)
+	local safeOn, lastHum = false, nil
 
-	local safeBtn = text("TextButton", miscPage, "Safe Mode: OFF",
-		UDim2.new(0.5, -3, 0, 38), UDim2.new(0.5, 3, 0, 0), RED)
+	local safeBtn = text("TextButton", safeSub, "Safe Mode: OFF",
+		UDim2.new(1, 0, 0, 32), UDim2.fromOffset(0, 90), RED)
 
 	local function stopEscape()
 		if not escapeY then return end
@@ -1002,16 +1120,15 @@ do
 		end
 		if hum ~= lastHum then stopEscape() end -- dupa respawn
 
-		local health = hum.Health
-		local damaged = hum == lastHum and health < lastHealth
-		lastHum, lastHealth = hum, health
+		lastHum = hum
+		local percent = hum.Health / hum.MaxHealth * 100
 
 		if escapeY then
-			-- a urcat tot: reia ce facea inainte
-			if root.Position.Y >= escapeY then
+			-- sta sus pana isi revine HP-ul (prag + 10%)
+			if percent >= math.min(SAFE_PERCENT + 10, 100) then
 				stopEscape()
 			end
-		elseif safeOn and damaged then
+		elseif safeOn and percent < SAFE_PERCENT then
 			-- te ridica de pe scaun, ca sa nu iei barca dupa tine
 			if hum.SeatPart then
 				local weld = hum.SeatPart:FindFirstChild("SeatWeld")
