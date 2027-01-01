@@ -23,6 +23,15 @@ local function save()
 	pcall(function() writefile(FILE, HttpService:JSONEncode(saved)) end)
 end
 
+-- RED list: more important targets
+local RED_FILE, red = "Spectate_Red.json", {}
+pcall(function()
+	if isfile(RED_FILE) then red = HttpService:JSONDecode(readfile(RED_FILE)) end
+end)
+local function saveRed()
+	pcall(function() writefile(RED_FILE, HttpService:JSONEncode(red)) end)
+end
+
 local BG, CARD, ROW = Color3.fromRGB(14, 15, 24), Color3.fromRGB(24, 26, 40), Color3.fromRGB(34, 36, 54)
 local ACCENT, GREEN, RED = Color3.fromRGB(105, 92, 240), Color3.fromRGB(45, 180, 110), Color3.fromRGB(220, 70, 85)
 local WHITE, MUTED = Color3.new(1, 1, 1), Color3.fromRGB(150, 153, 180)
@@ -64,7 +73,7 @@ local function face(id) return "rbxthumb://type=AvatarHeadShot&id=" .. id .. "&w
 
 local gui = make("ScreenGui", parent, {Name = "SpectateGUI", ResetOnSpawn = false, DisplayOrder = 999})
 local frame = round(make("Frame", gui, {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromOffset(540, 370), BackgroundColor3 = BG, Active = true}), 14)
+	Size = UDim2.fromOffset(540, 410), BackgroundColor3 = BG, Active = true}), 14)
 local stroke = make("UIStroke", frame, {Thickness = 2, Color = WHITE})
 local gradient = make("UIGradient", stroke, {Color = ColorSequence.new(ACCENT, Color3.fromRGB(0, 210, 255))})
 local scale = make("UIScale", frame, {Scale = 0})
@@ -74,8 +83,9 @@ local mine = label(frame, "", 140, 8, 230, 28, 11, MUTED)
 local hideBtn = button(frame, "–", 470, 10, 26, 24, ROW)
 local closeBtn = button(frame, "X", 502, 10, 26, 24, RED)
 
-local allTab = button(frame, "Players", 12, 44, 100, 26, ACCENT)
-local savedTab = button(frame, "Saved", 118, 44, 100, 26, ROW)
+local allTab = button(frame, "Players", 12, 44, 66, 26, ACCENT)
+local savedTab = button(frame, "Saved", 82, 44, 66, 26, ROW)
+local redTab = button(frame, "RED", 152, 44, 66, 26, ROW)
 local search = round(make("TextBox", frame, {Position = UDim2.fromOffset(12, 76), Size = UDim2.fromOffset(206, 26), BackgroundColor3 = CARD,
 	BorderSizePixel = 0, Text = "", PlaceholderText = "Search...", ClearTextOnFocus = false, Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = WHITE}))
 local list = make("ScrollingFrame", frame, {Position = UDim2.fromOffset(12, 108), Size = UDim2.fromOffset(206, 250),
@@ -94,14 +104,35 @@ for i, title in ipairs({"ACCOUNT AGE", "TIME HERE", "SPEED", "TOOL", "TEAM", "DI
 	label(tile, title, 8, 3, 120, 14, 9, MUTED)
 	stats[i] = label(tile, "-", 8, 18, 120, 18, 12)
 end
-local watchBtn = button(frame, "Watch", 228, 326, 96, 32, ACCENT)
-local markBtn = button(frame, "Mark", 330, 326, 96, 32, RED)
-local saveBtn = button(frame, "Save", 432, 326, 96, 32, GREEN)
+local watchBtn = button(frame, "Watch", 228, 326, 72, 32, ACCENT)
+local markBtn = button(frame, "Mark", 304, 326, 72, 32, RED)
+local saveBtn = button(frame, "Save", 380, 326, 72, 32, GREEN)
+local redBtn = button(frame, "+ RED", 456, 326, 72, 32, RED)
+local joinBtn = button(card, "JOIN", 226, 40, 62, 24, GREEN)
+joinBtn.Visible, userL.Size = false, UDim2.fromOffset(144, 18)
+
+-- extra tools
+local camToBtn = button(frame, "Cam to player", 12, 368, 125, 30, ACCENT)
+local alertBtn = button(frame, "Near alert: ON", 143, 368, 125, 30, ACCENT)
+local freeBtn = button(frame, "Freecam", 274, 368, 125, 30, ROW)
+local logBtn = button(frame, "Log", 405, 368, 123, 30, ROW)
+local logPanel = box(frame, 228, 44, 300, 274, CARD)
+logPanel.Visible, logPanel.ZIndex = false, 5
+local logText = label(logPanel, "Nothing yet", 10, 8, 280, 258, 11)
+logText.ZIndex, logText.TextWrapped, logText.TextYAlignment = 6, true, Enum.TextYAlignment.Top
+logText.TextTruncate = Enum.TextTruncate.None
+local history = {}
+local function log(msg)
+	table.insert(history, 1, os.date("%H:%M:%S") .. "  " .. msg)
+	history[17] = nil
+	logText.Text = table.concat(history, "\n")
+end
 
 local toast = button(gui, "", 0, 0, 320, 36, ACCENT)
 toast.Position, toast.Visible = UDim2.new(0.5, -160, 0, 60), false
 local toastId = 0
 local function notify(msg, color)
+	log(msg)
 	toastId = toastId + 1
 	local id = toastId
 	toast.Text, toast.BackgroundColor3, toast.Visible = msg, color, true
@@ -112,7 +143,22 @@ local firstSeen, joined, marks = {}, {}, {}
 for _, p in ipairs(Players:GetPlayers()) do firstSeen[p] = os.clock() end
 local selected, watching, showSaved = nil, nil, false
 
+local closed = false
 local function selectedPlayer() return selected and Players:GetPlayerByUserId(selected) end
+
+-- online status: Roblox only shares this for your friends, following their privacy settings
+local online, isFriend, polled = {}, {}, false
+local function statusOf(id)
+	if Players:GetPlayerByUserId(id) then return "in this server", GREEN end
+	if isFriend[id] == false then return "not a friend: status hidden", MUTED end
+	local f = online[id]
+	if not f then
+		if isFriend[id] and polled then return "offline or hidden", MUTED end
+		return "status unknown", MUTED
+	end
+	if f.PlaceId and f.GameId then return "playing: " .. (f.LastLocation or "a game"), GREEN, f end
+	return "online, not joinable or not in a game", ACCENT
+end
 
 local function updateInfo()
 	local p = selectedPlayer()
@@ -121,8 +167,11 @@ local function updateInfo()
 	markBtn.Text = (selected and marks[selected] ~= nil) and "Unmark" or "Mark"
 	watchBtn.Text = (selected and watching == selected) and "Stop" or "Watch"
 	avatar.Image = selected and face(selected) or ""
-	nameL.Text = p and p.DisplayName or (selected and saved[key]) or "Pick a player"
-	userL.Text = p and ("@" .. p.Name) or (selected and "not in this server") or ""
+	nameL.Text = p and p.DisplayName or (selected and (saved[key] or red[key])) or "Pick a player"
+	userL.Text = p and ("@" .. p.Name) or (selected and statusOf(selected)) or ""
+	redBtn.Text = (selected and red[key]) and "- RED" or "+ RED"
+	local _, _, friend = statusOf(selected or 0)
+	joinBtn.Visible = selected ~= nil and not p and friend ~= nil
 	for _, s in ipairs(stats) do s.Text = "-" end
 	health.Size = UDim2.fromOffset(0, 6)
 	if selected then stats[8].Text = key end
@@ -150,7 +199,7 @@ refresh = function()
 	end
 	local entries = {}
 	if showSaved then
-		for id, name in pairs(saved) do
+		for id, name in pairs(showSaved == "red" and red or saved) do
 			table.insert(entries, {id = tonumber(id), name = name})
 		end
 	else
@@ -163,8 +212,16 @@ refresh = function()
 			local b = button(list, "", 0, 0, 198, 36, e.id == selected and ACCENT or ROW)
 			b.Name = e.name .. e.id
 			thumb(b, 5, 4, 28).Image = face(e.id)
-			label(b, e.name, 40, 0, 136, 36)
-			if saved[tostring(e.id)] then
+			if showSaved then
+				local text, color = statusOf(e.id)
+				label(b, e.name, 40, 2, 136, 18)
+				label(b, text, 40, 19, 148, 14, 10, color)
+			else
+				label(b, e.name, 40, 0, 136, 36)
+			end
+			if red[tostring(e.id)] then
+				box(b, 182, 6, 8, 8, RED)
+			elseif saved[tostring(e.id)] then
 				box(b, 182, 14, 8, 8, Players:GetPlayerByUserId(e.id) and GREEN or MUTED)
 			end
 			b.Activated:Connect(function()
@@ -178,11 +235,14 @@ end
 connect(search:GetPropertyChangedSignal("Text"), refresh)
 local function setTab(v)
 	showSaved = v
-	allTab.BackgroundColor3, savedTab.BackgroundColor3 = v and ROW or ACCENT, v and ACCENT or ROW
+	allTab.BackgroundColor3 = v and ROW or ACCENT
+	savedTab.BackgroundColor3 = v == true and ACCENT or ROW
+	redTab.BackgroundColor3 = v == "red" and RED or ROW
 	refresh()
 end
 allTab.Activated:Connect(function() setTab(false) end)
 savedTab.Activated:Connect(function() setTab(true) end)
+redTab.Activated:Connect(function() setTab("red") end)
 
 local function backToMe()
 	watching = nil
@@ -201,6 +261,58 @@ saveBtn.Activated:Connect(function()
 	save()
 	refresh()
 	updateInfo()
+end)
+
+local function poll()
+	local ok, result = pcall(function() return me:GetFriendsOnlineAsync(200) end)
+	if not ok then ok, result = pcall(function() return me:GetFriendsOnline(200) end) end
+	if not ok then return end
+	local fresh = {}
+	for _, f in ipairs(result) do fresh[f.VisitorId] = f end
+	for key, name in pairs(red) do
+		local id = tonumber(key)
+		local now, before = fresh[id], online[id]
+		if polled and now and not before then
+			notify("RED online: " .. name, RED)
+		elseif polled and now and now.GameId and now.GameId ~= before.GameId then
+			notify("RED joined a game: " .. name, RED)
+		end
+	end
+	online, polled = fresh, true
+	local ids = {}
+	for key in pairs(saved) do ids[tonumber(key)] = true end
+	for key in pairs(red) do ids[tonumber(key)] = true end
+	for id in pairs(ids) do
+		local good, answer = pcall(function() return me:IsFriendsWithAsync(id) end)
+		if not good then good, answer = pcall(function() return me:IsFriendsWith(id) end) end
+		if good then isFriend[id] = answer end
+	end
+	if not closed then
+		if showSaved then refresh() end
+		updateInfo()
+	end
+end
+
+redBtn.Activated:Connect(function()
+	if not selected then return end
+	local key, p = tostring(selected), selectedPlayer()
+	if red[key] then red[key] = nil else red[key] = (p and p.Name) or saved[key] end
+	saveRed()
+	refresh()
+	updateInfo()
+	task.spawn(poll)
+end)
+joinBtn.Activated:Connect(function()
+	local _, _, friend = statusOf(selected or 0)
+	if not friend then return end
+	notify("Joining...", ACCENT)
+	local ok = pcall(function()
+		game:GetService("TeleportService"):TeleportToPlaceInstance(friend.PlaceId, friend.GameId, me)
+	end)
+	if not ok then notify("Could not join. Use your Roblox friends list.", RED) end
+end)
+connect(game:GetService("TeleportService").TeleportInitFailed, function(player)
+	if player == me then notify("Roblox blocked the join. Use your friends list.", RED) end
 end)
 
 local function updateMarks()
@@ -229,12 +341,12 @@ end)
 
 connect(Players.PlayerAdded, function(p)
 	firstSeen[p], joined[p] = os.clock(), true
-	local target = saved[tostring(p.UserId)]
+	local target = saved[tostring(p.UserId)] or red[tostring(p.UserId)]
 	notify((target and "TARGET joined: " or "Joined: ") .. p.DisplayName, target and GREEN or ACCENT)
 	refresh()
 end)
 connect(Players.PlayerRemoving, function(p)
-	notify((saved[tostring(p.UserId)] and "TARGET left: " or "Left: ") .. p.DisplayName, RED)
+	notify(((saved[tostring(p.UserId)] or red[tostring(p.UserId)]) and "TARGET left: " or "Left: ") .. p.DisplayName, RED)
 	if watching == p.UserId then backToMe() end
 	firstSeen[p], joined[p] = nil, nil
 	task.defer(function() refresh() updateInfo() end)
@@ -257,10 +369,114 @@ connect(RunService.Heartbeat, function()
 	mine.Text = "My FPS " .. fps .. "  •  ping " .. math.floor(me:GetNetworkPing() * 2000) .. " ms"
 	updateMarks()
 	updateInfo()
+	extras()
+end)
+
+-- alert when a marked or RED player is close
+local alertOn, near = true, {}
+local function extras()
+	local myRoot = me.Character and me.Character:FindFirstChild("HumanoidRootPart")
+	for _, p in ipairs(Players:GetPlayers()) do
+		local important = p ~= me and (marks[p.UserId] ~= nil or red[tostring(p.UserId)] ~= nil)
+		local root = important and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+		local dist = root and myRoot and math.floor((root.Position - myRoot.Position).Magnitude)
+		local close = alertOn and dist ~= nil and dist < 40
+		if close and not near[p] then notify("NEARBY: " .. p.DisplayName, RED) end
+		near[p] = close or nil
+	end
+end
+local function toggleLook(b, on)
+	b.BackgroundColor3 = on and ACCENT or ROW
+end
+alertBtn.Activated:Connect(function()
+	alertOn = not alertOn
+	alertBtn.Text = "Near alert: " .. (alertOn and "ON" or "OFF")
+	toggleLook(alertBtn, alertOn)
+end)
+logBtn.Activated:Connect(function()
+	logPanel.Visible = not logPanel.Visible
+	card.Visible = not logPanel.Visible
+	toggleLook(logBtn, logPanel.Visible)
+end)
+connect(Players.PlayerRemoving, function(p)
+	near[p] = nil
+end)
+
+-- FREECAM: WASD move, Q/E down/up, hold right mouse to look, RightControl to exit
+local CAS = game:GetService("ContextActionService")
+local freeOn, camPos, pitch, yaw = false, nil, 0, 0
+local KEYS = Enum.KeyCode
+local flyTo
+local offBtn = button(gui, "Freecam OFF", 0, 0, 140, 36, RED)
+offBtn.Position, offBtn.Visible, offBtn.Modal = UDim2.new(0.5, -70, 1, -110), false, true
+local function stopFree()
+	if not freeOn then return end
+	freeOn, flyTo, offBtn.Visible = false, nil, false
+	freeBtn.Text = "Freecam"
+	RunService:UnbindFromRenderStep("SpectateFree")
+	CAS:UnbindAction("SpectateFreeKeys")
+	UIS.MouseBehavior = Enum.MouseBehavior.Default
+	workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+	backToMe()
+end
+local function startFree()
+	if freeOn then return end
+	backToMe()
+	freeOn, offBtn.Visible = true, true
+	freeBtn.Text = "Freecam OFF"
+	local camera = workspace.CurrentCamera
+	camPos = camera.CFrame.Position
+	pitch, yaw = camera.CFrame:ToOrientation()
+	camera.CameraType = Enum.CameraType.Scriptable
+	CAS:BindActionAtPriority("SpectateFreeKeys", function() return Enum.ContextActionResult.Sink end, false, 3000,
+		KEYS.W, KEYS.A, KEYS.S, KEYS.D, KEYS.Q, KEYS.E, KEYS.Space)
+	RunService:BindToRenderStep("SpectateFree", Enum.RenderPriority.Camera.Value + 1, function(dt)
+		if UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+			UIS.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+			local d = UIS:GetMouseDelta()
+			yaw = yaw - d.X * 0.004
+			pitch = math.clamp(pitch - d.Y * 0.004, -1.5, 1.5)
+		else
+			UIS.MouseBehavior = Enum.MouseBehavior.Default
+		end
+		local turn = CFrame.fromOrientation(pitch, yaw, 0)
+		local function axis(plus, minus)
+			return (UIS:IsKeyDown(plus) and 1 or 0) - (UIS:IsKeyDown(minus) and 1 or 0)
+		end
+		local move = Vector3.new(axis(KEYS.D, KEYS.A), axis(KEYS.E, KEYS.Q), axis(KEYS.S, KEYS.W))
+		if move.Magnitude > 0 then flyTo = nil end -- moving yourself cancels the flight
+		if flyTo then
+			local p = Players:GetPlayerByUserId(flyTo)
+			local root = p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+			if root then
+				local goal = root.Position - root.CFrame.LookVector * 10 + Vector3.new(0, 5, 0)
+				camPos = camPos:Lerp(goal, 1 - math.exp(-4 * dt))
+				pitch, yaw = CFrame.lookAt(camPos, root.Position):ToOrientation()
+				turn = CFrame.fromOrientation(pitch, yaw, 0)
+				if (goal - camPos).Magnitude < 1 then flyTo = nil end
+			else
+				flyTo = nil
+				notify("That player is not loaded", RED)
+			end
+		else
+			camPos = camPos + turn:VectorToWorldSpace(move) * 60 * dt
+		end
+		camera.CFrame = turn + camPos
+	end)
+end
+watchBtn.Activated:Connect(function()
+	if freeOn then
+		local keep = watching
+		stopFree()
+		watching = keep
+	end
+end)
+connect(UIS.InputBegan, function(input)
+	if input.KeyCode == KEYS.RightControl then stopFree() end
 end)
 
 -- free mouse + show / hide
-local open, closed, oldIcon, oldBehavior = false, false, nil, nil
+local open, oldIcon, oldBehavior = false, nil, nil
 local modal = make("TextButton", gui, {Size = UDim2.new(), BackgroundTransparency = 1, Text = "", Modal = true})
 local showBtn = button(gui, "Spectate [RShift]", 12, 0, 130, 34, ACCENT)
 showBtn.Position = UDim2.new(0, 12, 0.5, 0)
@@ -284,6 +500,8 @@ local function cleanup()
 	if closed then return end
 	closed = true
 	setVisible(false)
+	stopFree()
+	RunService:UnbindFromRenderStep("SpectateFree")
 	backToMe()
 	for _, h in pairs(marks) do if h then h:Destroy() end end
 	for _, c in ipairs(connections) do c:Disconnect() end
@@ -291,6 +509,19 @@ local function cleanup()
 end
 env.SpectateCleanup = cleanup
 closeBtn.Activated:Connect(cleanup)
+offBtn.Activated:Connect(stopFree)
+freeBtn.Activated:Connect(function()
+	if freeOn then stopFree() return end
+	setVisible(false)
+	startFree()
+end)
+camToBtn.Activated:Connect(function()
+	local p = selectedPlayer()
+	if not p or p == me then notify("Pick a player in this server", RED) return end
+	setVisible(false)
+	startFree()
+	flyTo = p.UserId
+end)
 hideBtn.Activated:Connect(function() setVisible(false) end)
 showBtn.Activated:Connect(function() setVisible(true) end)
 connect(UIS.InputBegan, function(input)
@@ -317,3 +548,9 @@ end)
 refresh()
 updateInfo()
 setVisible(true)
+task.spawn(function()
+	while not closed do
+		poll()
+		task.wait(30)
+	end
+end)
