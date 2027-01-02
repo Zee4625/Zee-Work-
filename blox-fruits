@@ -164,7 +164,7 @@ local rarityButtons = {}
 local prioRarity = {} -- these fruits pause Chest Farm (PRIO button)
 
 -- shortcut on the Farm tab: shows the filter and opens the Rarity tab
-local filterBtn = text("TextButton", farmPage, "", UDim2.new(1, 0, 0, 28), UDim2.fromOffset(0, 182), GRAY)
+local filterBtn = text("TextButton", farmPage, "", UDim2.new(1, 0, 0, 28), UDim2.fromOffset(0, 130), GRAY)
 filterBtn.TextSize = 12
 connect(filterBtn.Activated, function() setTab(rarityTab) end)
 
@@ -282,7 +282,7 @@ connect(UserInputService.InputEnded, function(input)
 	if isPress(input) then sliding = nil end
 end)
 
-makeSlider(farmPage, 92, "Fly speed", 20, 350, FLY_SPEED, function(v) FLY_SPEED = v end)
+makeSlider(settingsPage, 118, "Fly speed", 20, 350, FLY_SPEED, function(v) FLY_SPEED = v end)
 
 -- ========== HOLIDAY SETTINGS ==========
 local HIT_DELAY, STAND_DISTANCE = 1 / 3, 3
@@ -435,6 +435,7 @@ local follow -- player we are flying to
 local rows = {}
 local pvpRows = {}
 local followLock, lastFollowPos = false, nil
+local zoneGoal -- punctul de la Gift Zone (nil = nu zboram acolo)
 local GROUND_HEIGHT = 0 -- studs deasupra solului la Go/Follow (0 = zbor direct)
 
 -- punctul spre care zburam cand tinem o inaltime fata de sol
@@ -530,6 +531,7 @@ end
 local function setFarm(on)
 	farming, target, follow = on, nil, nil
 	followLock, lastFollowPos = false, nil
+	zoneGoal = nil
 	for _, row in pairs(pvpRows) do row.go.Text, row.button.Text = "Go", "Follow" end
 	prioPoint, closeSince, closeTarget, nextPrioScan = nil, nil, nil, 0
 	table.clear(prioSeen)
@@ -546,7 +548,7 @@ local function setFarm(on)
 end
 
 connect(RunService.Stepped, function()
-	if not (farming or follow or escapeY) or not player.Character then return end
+	if not (farming or follow or escapeY or zoneGoal) or not player.Character then return end
 	for _, part in ipairs(player.Character:GetDescendants()) do
 		if part:IsA("BasePart") and part.CanCollide then
 			changed[part] = true
@@ -579,7 +581,7 @@ end
 
 connect(RunService.Heartbeat, function()
 	stroke.Color = Color3.fromHSV((os.clock() * 0.2) % 1, 0.8, 1)
-	if not (farming or follow or escapeY) then return end
+	if not (farming or follow or escapeY or zoneGoal) then return end
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local hum = character and character:FindFirstChildOfClass("Humanoid")
@@ -596,6 +598,21 @@ connect(RunService.Heartbeat, function()
 		root.AssemblyLinearVelocity = velocity.Velocity
 		status.Text = "Safe Mode | HP " .. math.floor(hum.Health / hum.MaxHealth * 100) .. "% | " .. math.floor(up) .. " studs"
 		startedAt, closeTarget = os.clock(), nil -- nu abandona tinta
+		return
+	end
+
+	-- Gift Zone: zboara acolo, apoi te lasa
+	if zoneGoal then
+		local offset = zoneGoal - root.Position
+		local dist = offset.Magnitude
+		if dist < 1.5 then
+			setFarm(false)
+			status.Text = "Gift Zone: arrived"
+		else
+			velocity.Velocity = offset.Unit * math.min(FLY_SPEED, dist * 8)
+			root.AssemblyLinearVelocity = velocity.Velocity
+			status.Text = "Gift Zone | " .. math.floor(dist) .. " studs"
+		end
 		return
 	end
 
@@ -929,7 +946,7 @@ end
 
 -- ========== FRUIT NAMES ==========
 local fruitNames, fruitTags, nextScan = false, {}, 0
-local fruitNameBtn = text("TextButton", farmPage, "Fruit Names: OFF", UDim2.new(1, 0, 0, 32), UDim2.fromOffset(0, 146), RED)
+local fruitNameBtn = text("TextButton", farmPage, "Fruit Names: OFF", UDim2.new(1, 0, 0, 32), UDim2.fromOffset(0, 92), RED)
 
 local function clearFruitTags()
 	for part, tag in pairs(fruitTags) do tag:Destroy() end
@@ -966,8 +983,8 @@ end)
 local boatOn, boatSpeed = false, 100
 local boatSeat, oldMaxSpeed
 local boatBtn = text("TextButton", miscPage, "Boat Speed: OFF", UDim2.new(1, 0, 0, 38), UDim2.fromOffset(0, 0), RED)
-makeSlider(miscPage, 48, "Boat speed", 20, 300, boatSpeed, function(v) boatSpeed = v end)
-local boatStatus = text("TextLabel", miscPage, "", UDim2.new(1, 0, 0, 36), UDim2.fromOffset(0, 96))
+makeSlider(settingsPage, 160, "Boat speed", 20, 300, boatSpeed, function(v) boatSpeed = v end)
+local boatStatus = text("TextLabel", miscPage, "", UDim2.new(1, 0, 0, 36), UDim2.fromOffset(0, 48))
 boatStatus.TextWrapped = true
 
 local function releaseBoat()
@@ -1097,9 +1114,16 @@ do
 	local function stopEscape()
 		if not escapeY then return end
 		escapeY, nextPrioScan = nil, 0
-		if not (farming or follow) then
-			removeMovers()
-			status.Text = ""
+		-- daca era pornit ceva (farm, Follow, Go, Gift Zone), continua
+		if farming or follow or zoneGoal then return end
+
+		-- nu era nimic pornit: revii complet la normal
+		removeMovers()
+		status.Text = ""
+		local char = player.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hum and hum.Health > 0 then
+			hum:ChangeState(Enum.HumanoidStateType.GettingUp)
 		end
 	end
 
@@ -1137,6 +1161,62 @@ do
 			end
 			escapeY = root.Position.Y + SAFE_HEIGHT
 		end
+	end)
+end
+
+-- ========== HOLIDAY: GIFT ZONE (la apasarea butonului) ==========
+do
+	local zonePos, nextCheck = nil, 0
+	local zoneBtn = text("TextButton", holidayPage, "Go to Gift Zone",
+		UDim2.new(1, 0, 0, 38), UDim2.fromOffset(0, 152), GREEN)
+
+	-- Workspace.Map.CandyCane.CenterFloor["Meshes/christmasrework1_lollipop.001"]
+	local function findPart()
+		local obj = workspace
+		for _, name in ipairs({"Map", "CandyCane", "CenterFloor", "Meshes/christmasrework1_lollipop.001"}) do
+			obj = obj and obj:FindFirstChild(name)
+		end
+		return obj
+	end
+
+	-- tine minte pozitia, ca sa mearga si cand zona nu mai e incarcata
+	local function remember()
+		local part = findPart()
+		if not part then return end
+		local cf, size = part.CFrame, part.Size
+		local half = (math.abs(cf.RightVector.Y) * size.X + math.abs(cf.UpVector.Y) * size.Y
+			+ math.abs(cf.LookVector.Y) * size.Z) / 2
+		zonePos = part.Position + Vector3.new(0, half, 0) -- varful partului
+	end
+
+	connect(zoneBtn.Activated, function()
+		-- a doua apasare, cat timp zbori, opreste drumul
+		if zoneGoal then
+			setFarm(false)
+			return
+		end
+
+		local char = player.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if not hum or not root or hum.Health <= 0 then return end
+		remember()
+		if not zonePos then
+			status.Text = "Gift Zone: zone not loaded"
+			return
+		end
+
+		setSpectate(nil)
+		setFarm(false) -- opreste farm / Follow / Go
+		local legs = hum.RigType == Enum.HumanoidRigType.R6 and 2 or hum.HipHeight
+		zoneGoal = zonePos + Vector3.new(0, 2 + legs + root.Size.Y / 2, 0) -- 2 studs deasupra
+	end)
+
+	-- tine minte pozitia cat timp zona e incarcata
+	connect(RunService.Heartbeat, function()
+		if os.clock() < nextCheck then return end
+		nextCheck = os.clock() + 1
+		remember()
 	end)
 end
 
